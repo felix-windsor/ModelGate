@@ -1,0 +1,8 @@
+/target
+.env
+.env.backup-*
+.modelgate/
+.claude/settings.json
+dashboard/playwright-report/
+dashboard/test-results/
+.vscode/settings.json
