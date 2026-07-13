@@ -141,6 +141,7 @@ curl -fsS \
 Messages 请求会产生真实上游费用。不生成文本的本地检查是：
 
 ```bash
+model-gate providers doctor
 scripts/config-validate.sh
 scripts/status.sh
 scripts/smoke-test.sh

@@ -108,6 +108,7 @@ npx playwright install --with-deps chromium
 Runtime verification:
 
 ```bash
+model-gate providers doctor
 scripts/doctor.sh
 scripts/smoke-test.sh
 scripts/acceptance.sh

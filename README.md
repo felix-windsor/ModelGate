@@ -154,6 +154,7 @@ The message request is a paid upstream call. Local checks that do not generate
 text are:
 
 ```bash
+model-gate providers doctor
 scripts/config-validate.sh
 scripts/status.sh
 scripts/smoke-test.sh

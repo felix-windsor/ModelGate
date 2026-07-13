@@ -16,6 +16,7 @@ enum Command {
     Serve,
     Help,
     ValidateConfig,
+    ProvidersDoctor,
     ExportBackup(String),
     ValidateBackup(String),
     RestoreBackup(String),
@@ -30,6 +31,10 @@ pub(crate) fn handle(args: Vec<String>) -> Result<bool, AppError> {
         }
         Command::ValidateConfig => {
             validate_config()?;
+            Ok(true)
+        }
+        Command::ProvidersDoctor => {
+            providers_doctor()?;
             Ok(true)
         }
         Command::ExportBackup(path) => {
@@ -53,6 +58,9 @@ fn parse_command(args: &[String]) -> Result<Command, AppError> {
         [flag] if flag == "-h" || flag == "--help" => Ok(Command::Help),
         [command, subcommand] if command == "config" && subcommand == "validate" => {
             Ok(Command::ValidateConfig)
+        }
+        [command, subcommand] if command == "providers" && subcommand == "doctor" => {
+            Ok(Command::ProvidersDoctor)
         }
         [command, subcommand, path] if command == "backup" && subcommand == "export" => {
             Ok(Command::ExportBackup(path.clone()))
@@ -112,6 +120,90 @@ fn validate_config() -> Result<(), AppError> {
     }
 
     println!("ModelGate configuration valid: {warnings} warning(s).");
+    Ok(())
+}
+
+fn providers_doctor() -> Result<(), AppError> {
+    let config = AppConfig::load()?;
+    let issues = config.validation_issues();
+    let errors = issues
+        .iter()
+        .filter(|issue| issue.severity == ConfigIssueSeverity::Error)
+        .count();
+    let warnings = issues
+        .iter()
+        .filter(|issue| issue.severity == ConfigIssueSeverity::Warning)
+        .count();
+
+    println!("ModelGate provider doctor");
+    println!("  default_provider: {}", config.default_provider);
+    println!("  provider_count: {}", config.provider_order.len());
+
+    for provider_id in &config.provider_order {
+        let Some(provider) = config.providers.get(provider_id) else {
+            println!();
+            println!("[ERROR] provider `{provider_id}` is listed in provider_order but missing");
+            continue;
+        };
+        let api_key_status = if provider.api_key.is_some() {
+            "set"
+        } else if provider.api_key_required {
+            "missing"
+        } else {
+            "not required"
+        };
+        let api_key_env = provider.api_key_env.as_deref().unwrap_or("-");
+        let model_count = provider.models.len();
+        let model_prefix_count = provider.model_prefixes.len();
+
+        println!();
+        println!("provider: {provider_id}");
+        println!("  display_name: {}", provider.display_name);
+        println!("  protocol: {:?}", provider.protocol);
+        println!("  base_url: {}", provider.base_url);
+        println!("  api_key_env: {api_key_env}");
+        println!("  api_key: {api_key_status}");
+        println!("  default_model: {}", provider.default_model);
+        println!("  models: {model_count}");
+        println!("  model_prefixes: {model_prefix_count}");
+        println!(
+            "  route_unknown_models: {}",
+            if provider.passthrough_unknown_models {
+                "passthrough"
+            } else {
+                "default-model"
+            }
+        );
+        println!("  max_tokens_field: {:?}", provider.max_tokens_field);
+        println!(
+            "  stream_text_rewrite: deduplicate={}, buffer={}",
+            provider.deduplicate_stream_text, provider.buffer_stream_text
+        );
+        println!(
+            "  tool_use: supported={}, tool_choice={}, parallel={}, streaming_arguments={:?}",
+            provider.tool_use.supported,
+            provider.tool_use.tool_choice,
+            provider.tool_use.parallel_tool_calls,
+            provider.tool_use.streaming_arguments
+        );
+    }
+
+    for issue in &issues {
+        let label = match issue.severity {
+            ConfigIssueSeverity::Error => "ERROR",
+            ConfigIssueSeverity::Warning => "WARN",
+        };
+        println!("[{label}] {}", issue.message);
+    }
+
+    if errors > 0 {
+        return Err(AppError::Config(format!(
+            "provider doctor failed with {errors} error(s) and {warnings} warning(s)"
+        )));
+    }
+
+    println!();
+    println!("ModelGate provider doctor passed: {warnings} warning(s).");
     Ok(())
 }
 
@@ -246,7 +338,7 @@ fn now_millis() -> u64 {
 
 fn print_usage() {
     println!(
-        "Usage:\n  model-gate\n  model-gate config validate\n  model-gate backup export <path>\n  model-gate backup validate <path>\n  model-gate backup restore <path> --yes\n\nCommands:\n  config validate          Load and validate configuration without starting the server\n  backup export <path>     Export a complete local backup with hashed auth material\n  backup validate <path>   Validate a local backup file\n  backup restore <path> --yes\n                           Restore local state after backing up current files"
+        "Usage:\n  model-gate\n  model-gate config validate\n  model-gate providers doctor\n  model-gate backup export <path>\n  model-gate backup validate <path>\n  model-gate backup restore <path> --yes\n\nCommands:\n  config validate          Load and validate configuration without starting the server\n  providers doctor         Inspect provider configuration without paid upstream calls\n  backup export <path>     Export a complete local backup with hashed auth material\n  backup validate <path>   Validate a local backup file\n  backup restore <path> --yes\n                           Restore local state after backing up current files"
     );
 }
 
@@ -265,6 +357,10 @@ mod tests {
         assert_eq!(
             parse_command(&args(&["config", "validate"])).unwrap(),
             Command::ValidateConfig
+        );
+        assert_eq!(
+            parse_command(&args(&["providers", "doctor"])).unwrap(),
+            Command::ProvidersDoctor
         );
         assert_eq!(
             parse_command(&args(&["backup", "validate", "backup.json"])).unwrap(),
