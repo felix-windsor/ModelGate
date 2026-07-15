@@ -154,11 +154,15 @@ The message request is a paid upstream call. Local checks that do not generate
 text are:
 
 ```bash
+model-gate config inspect
 model-gate providers doctor
 scripts/config-validate.sh
 scripts/status.sh
 scripts/smoke-test.sh
 ```
+
+`config inspect` prints the effective runtime configuration as JSON with
+client/provider secrets redacted.
 
 Run `scripts/acceptance.sh` for control-plane acceptance and
 `scripts/tool-use-acceptance.sh` for the local mock-backed Tool Use path.

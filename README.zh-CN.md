@@ -141,11 +141,15 @@ curl -fsS \
 Messages 请求会产生真实上游费用。不生成文本的本地检查是：
 
 ```bash
+model-gate config inspect
 model-gate providers doctor
 scripts/config-validate.sh
 scripts/status.sh
 scripts/smoke-test.sh
 ```
+
+`config inspect` 会以 JSON 输出最终生效配置，并对 client/provider secret
+做脱敏。
 
 使用 `scripts/acceptance.sh` 验证控制面，使用
 `scripts/tool-use-acceptance.sh` 验证本地 mock Tool Use 链路。带
