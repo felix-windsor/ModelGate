@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores'
 import { ArrowLeft, FileQuestion, LayoutDashboard, LogIn } from 'lucide-react'

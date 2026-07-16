@@ -1,4 +1,4 @@
-import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider, Navigate } from 'react-router'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, Component, type ReactNode, type ErrorInfo } from 'react'
 import { useAuthStore } from '@/stores'

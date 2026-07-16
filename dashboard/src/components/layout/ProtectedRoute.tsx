@@ -1,4 +1,4 @@
-import { Link, Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router'
 import { useAuthStore } from '@/stores'
 import type { UserRole } from '@/types'
 import { LoadingPage } from '@/components/shared/LoadingPage'
