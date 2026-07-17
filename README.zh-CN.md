@@ -1,15 +1,15 @@
 # ModelGate
 
-[![CI](https://github.com/tiammomo/ModelGate/actions/workflows/ci.yml/badge.svg)](https://github.com/tiammomo/ModelGate/actions/workflows/ci.yml)
+[![CI](https://github.com/felix-windsor/ModelGate/actions/workflows/ci.yml/badge.svg)](https://github.com/felix-windsor/ModelGate/actions/workflows/ci.yml)
 
-[English](README.md) | **简体中文**
+**简体中文**
 
 ModelGate 是面向 Claude Code、VS Code Claude 和 API 客户端的自托管
 Anthropic-compatible 模型网关。它用一个本地 `/v1/messages` 入口连接
 Anthropic-compatible 与 OpenAI-compatible Provider，并提供路由、Tool Use
 转换、鉴权、配额、请求日志、Provider 健康和轻量小团队控制台。
 
-![ModelGate architecture overview](docs/assets/modelgate-overview.svg)
+![ModelGate 架构概览](docs/assets/modelgate-overview.svg)
 
 ModelGate 面向单台可信主机或小型可信网络，不是公网多租户模型平台、聊天
 客户端，也不负责模型推理。
