@@ -10,7 +10,7 @@ use axum::http::HeaderMap;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
-use crate::error::AppError;
+use crate::{env_compat, error::AppError};
 
 const DEFAULT_MAX_REQUEST_BODY_BYTES: usize = 32 * 1024 * 1024;
 const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 64;
@@ -337,11 +337,11 @@ impl AppConfig {
 
         if self.auth_token.is_none() {
             issues.push(ConfigIssue::warning(
-                "client authentication is disabled; only use MODELPORT_ALLOW_NO_AUTH=1 in isolated local testing",
+                "client authentication is disabled; only use MODELGATE_ALLOW_NO_AUTH=1 in isolated local testing",
             ));
         } else if self.auth_token.as_deref().is_some_and(is_placeholder_value) {
             issues.push(ConfigIssue::error(
-                "MODELPORT_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is still a placeholder",
+                "MODELGATE_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is still a placeholder",
             ));
         } else if self
             .auth_token
@@ -355,18 +355,18 @@ impl AppConfig {
 
         if !self.bind_addr.ip().is_loopback() {
             issues.push(ConfigIssue::warning(format!(
-                "MODELPORT_BIND is {bind}; keep a reverse proxy or firewall in front when not binding loopback",
+                "MODELGATE_BIND is {bind}; keep a reverse proxy or firewall in front when not binding loopback",
                 bind = self.bind_addr
             )));
         }
         if self.max_request_body_bytes == 0 {
             issues.push(ConfigIssue::error(
-                "MODELPORT_MAX_REQUEST_BODY_BYTES must be greater than 0",
+                "MODELGATE_MAX_REQUEST_BODY_BYTES must be greater than 0",
             ));
         }
         if self.max_concurrent_requests == 0 {
             issues.push(ConfigIssue::error(
-                "MODELPORT_MAX_CONCURRENT_REQUESTS must be greater than 0",
+                "MODELGATE_MAX_CONCURRENT_REQUESTS must be greater than 0",
             ));
         }
         validate_runtime_guardrail_env(&mut issues);
@@ -1505,12 +1505,17 @@ fn env_list(name: &str, defaults: &[&str]) -> Vec<String> {
 }
 
 fn env_value(name: &str) -> Option<String> {
-    let process_value = env::var(name).ok();
-    if process_value.is_some() {
-        return process_value;
-    }
     let mut file_values = env_file_values();
-    select_env_value(process_value, file_values.remove(name))
+    if let Some(preferred_name) = env_compat::preferred_name(name) {
+        let preferred_value = select_env_value(
+            env::var(&preferred_name).ok(),
+            file_values.remove(&preferred_name),
+        );
+        if preferred_value.is_some() {
+            return preferred_value;
+        }
+    }
+    select_env_value(env::var(name).ok(), file_values.remove(name))
 }
 
 fn select_env_value(process_value: Option<String>, file_value: Option<String>) -> Option<String> {
@@ -1630,30 +1635,37 @@ fn validate_numeric_env_value(
     issues: &mut Vec<ConfigIssue>,
 ) {
     let value = value.trim();
+    let display_name = env_compat::display_name(name);
     if value.is_empty() {
-        issues.push(ConfigIssue::error(format!("{name} must not be empty")));
+        issues.push(ConfigIssue::error(format!(
+            "{display_name} must not be empty"
+        )));
         return;
     }
 
     match requirement {
         NumericEnvRequirement::NonZeroU64 => match value.parse::<u64>() {
             Ok(parsed) if parsed > 0 => {}
-            Ok(_) => issues.push(ConfigIssue::error(format!("{name} must be greater than 0"))),
+            Ok(_) => issues.push(ConfigIssue::error(format!(
+                "{display_name} must be greater than 0"
+            ))),
             Err(_) => issues.push(ConfigIssue::error(format!(
-                "{name} must be an unsigned integer"
+                "{display_name} must be an unsigned integer"
             ))),
         },
         NumericEnvRequirement::NonZeroUsize => match value.parse::<usize>() {
             Ok(parsed) if parsed > 0 => {}
-            Ok(_) => issues.push(ConfigIssue::error(format!("{name} must be greater than 0"))),
+            Ok(_) => issues.push(ConfigIssue::error(format!(
+                "{display_name} must be greater than 0"
+            ))),
             Err(_) => issues.push(ConfigIssue::error(format!(
-                "{name} must be an unsigned integer"
+                "{display_name} must be an unsigned integer"
             ))),
         },
         NumericEnvRequirement::U32 => {
             if value.parse::<u32>().is_err() {
                 issues.push(ConfigIssue::error(format!(
-                    "{name} must be an unsigned 32-bit integer"
+                    "{display_name} must be an unsigned 32-bit integer"
                 )));
             }
         }
@@ -1676,7 +1688,7 @@ fn env_file_values() -> HashMap<String, String> {
 }
 
 fn env_file_path() -> Option<PathBuf> {
-    if let Some(path) = env::var_os("MODELPORT_ENV_FILE") {
+    if let Some(path) = env_compat::var_os("MODELPORT_ENV_FILE") {
         return Some(PathBuf::from(path));
     }
 
@@ -1960,7 +1972,7 @@ fn validate_provider_base_url_policy(
         && !env_flag("MODELPORT_ALLOW_INSECURE_PROVIDER_HTTP")
     {
         return Err(
-            "remote provider URLs must use https; set MODELPORT_ALLOW_INSECURE_PROVIDER_HTTP=1 only for a trusted internal HTTP upstream"
+            "remote provider URLs must use https; set MODELGATE_ALLOW_INSECURE_PROVIDER_HTTP=1 only for a trusted internal HTTP upstream"
                 .to_owned(),
         );
     }
@@ -1982,7 +1994,7 @@ fn validate_provider_base_url_policy(
         }
         if private_or_metadata_ip(ip) {
             return Err(format!(
-                "private, link-local, metadata, or unspecified IP `{ip}` requires MODELPORT_ALLOW_PRIVATE_PROVIDER_URLS=1"
+                "private, link-local, metadata, or unspecified IP `{ip}` requires MODELGATE_ALLOW_PRIVATE_PROVIDER_URLS=1"
             ));
         }
     }
@@ -2049,7 +2061,7 @@ fn require_auth_token(auth_token: Option<String>) -> Result<Option<String>, AppE
     }
 
     Err(AppError::Config(
-        "MODELPORT_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is required; set MODELPORT_ALLOW_NO_AUTH=1 only for isolated local testing".to_owned(),
+        "MODELGATE_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is required; set MODELGATE_ALLOW_NO_AUTH=1 only for isolated local testing".to_owned(),
     ))
 }
 

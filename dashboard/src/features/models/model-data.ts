@@ -445,7 +445,7 @@ export function providerDeleteBlockedFromError(error: unknown): ProviderDeleteBl
 
 export function dependencyLabel(type: string): string {
   if (type === 'alias') return '模型别名'
-  if (type === 'apiKey') return 'API 密钥'
+  if (type === 'apiKey') return '客户端密钥'
   if (type === 'team') return '团队策略'
   if (type === 'defaultProvider') return '默认 Provider'
   if (type === 'providerOrder') return 'Provider 顺序'

@@ -164,7 +164,7 @@ function SettingsForm({ initialSettings }: { initialSettings: SystemSettings }) 
         setNotice({
           type: 'success',
           message: warningCount > 0
-            ? `配置已热加载，${result.providerCount} 个供应商，${warningCount} 条告警`
+            ? `配置已热加载，${result.providerCount} 个 Provider，${warningCount} 条告警`
             : `配置已热加载，已读取 ${result.providerCount} 个 Provider 配置`,
         })
       },
@@ -187,7 +187,7 @@ function SettingsForm({ initialSettings }: { initialSettings: SystemSettings }) 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="运行设置与运维"
+        title="设置与诊断"
         description="查看当前生效的部署事实、连接检查与受控运维操作"
       />
 
@@ -244,9 +244,9 @@ function SettingsForm({ initialSettings }: { initialSettings: SystemSettings }) 
               <CardDescription>这些值来自当前进程，不是可编辑表单；部署配置修改后需要重启。</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-3">
-              <RuntimeFact label="绑定地址" value={form.server.bindAddress} hint="MODELPORT_BIND" mono />
-              <RuntimeFact label="最大请求体" value={formatBytes(form.server.maxRequestBodyBytes)} hint="MODELPORT_MAX_REQUEST_BODY_BYTES" />
-              <RuntimeFact label="并发请求" value={String(form.server.maxConcurrentRequests)} hint="MODELPORT_MAX_CONCURRENT_REQUESTS" />
+              <RuntimeFact label="绑定地址" value={form.server.bindAddress} hint="MODELGATE_BIND" mono />
+              <RuntimeFact label="最大请求体" value={formatBytes(form.server.maxRequestBodyBytes)} hint="MODELGATE_MAX_REQUEST_BODY_BYTES" />
+              <RuntimeFact label="并发请求" value={String(form.server.maxConcurrentRequests)} hint="MODELGATE_MAX_CONCURRENT_REQUESTS" />
             </CardContent>
           </Card>
         </TabsContent>
@@ -669,7 +669,7 @@ function ConfigReloadCard({
       <CardContent className="space-y-4">
         <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-muted-foreground">供应商</span>
+            <span className="text-muted-foreground">Provider</span>
             <Badge variant="secondary">{providerCount}</Badge>
           </div>
           <div className="flex items-center justify-between gap-3">
@@ -882,13 +882,13 @@ function fallbackSetupChecks({
     },
     {
       id: 'providers',
-      label: '供应商凭证',
+      label: 'Provider 凭证',
       status: activeProviderCount > 0 ? 'ok' : 'error',
-      detail: activeProviderCount > 0 ? `${activeProviderCount} 个供应商可用` : '没有可用供应商',
+      detail: activeProviderCount > 0 ? `${activeProviderCount} 个 Provider 可用` : '没有可用 Provider',
     },
     {
       id: 'defaultProvider',
-      label: '默认供应商',
+      label: '默认 Provider',
       status: defaultProviderReady ? 'ok' : 'error',
       detail: defaultProviderReady ? `${defaultProvider} 可用` : `${defaultProvider} 不可用`,
     },
@@ -909,7 +909,7 @@ function downloadBackup(backup: BackupExport) {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `modelport-diagnostic-snapshot-${stamp}.json`
+  anchor.download = `modelgate-diagnostic-snapshot-${stamp}.json`
   anchor.click()
   URL.revokeObjectURL(url)
 }

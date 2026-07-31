@@ -101,7 +101,7 @@ export const settingsService = {
     if (!isMockMode) return api.post('/admin/backup')
     return mockDelay({
       schemaVersion: 1,
-      service: 'model-port',
+      service: 'model-gate',
       generatedAt: Date.now().toString(),
       containsSecrets: false,
       containsPersonalData: true,

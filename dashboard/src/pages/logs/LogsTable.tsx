@@ -319,7 +319,7 @@ function MobileLogCard({ log, onSelect }: { log: RequestLog; onSelect: (log: Req
       <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-muted/30 p-2.5 text-xs">
         <div><p className="text-muted-foreground">延迟</p><p className="mt-1 font-mono font-medium">{formatLatency(log.latencyMs)}</p></div>
         <div><p className="text-muted-foreground">Token</p><p className="mt-1 font-mono font-medium">{formatCompactTokenCount(totalTokens)}</p></div>
-        <div><p className="text-muted-foreground">费用</p><p className="mt-1 font-mono font-medium">{formatMoney(log.costEstimate || 0, 4)}</p></div>
+        <div><p className="text-muted-foreground">估算费用</p><p className="mt-1 font-mono font-medium">{formatMoney(log.costEstimate || 0, 4)}</p></div>
       </div>
 
       <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">

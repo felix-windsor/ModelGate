@@ -262,7 +262,8 @@ closed and routing may continue to another Provider candidate. It does not fall
 back to a disabled, cooling-down, or missing-environment credential.
 
 `POST /admin/backup` is intentionally not a safe GET: it creates an audit event
-and requires an admin session plus `X-ModelPort-CSRF`. Likewise,
+and requires an admin session plus `X-ModelGate-CSRF` (legacy
+`X-ModelPort-CSRF` remains accepted during the compatibility window). Likewise,
 `POST /admin/providers/{provider_id}/models` performs upstream model discovery
 and persists provider-test/audit state. Its former side-effecting GET alias is
 not supported. Provider model create/update/delete operations share the path
@@ -346,7 +347,8 @@ nearest-rank percentiles from retained usage rows when available and marks
 metrics-derived estimate with `sampleCount=0` and
 `percentilesEstimated=true`.
 
-Write requests require `X-ModelPort-CSRF: 1` plus a valid session. When the
+Write requests require `X-ModelGate-CSRF: 1` plus a valid session. The legacy
+`X-ModelPort-CSRF: 1` header remains accepted during the compatibility window. When the
 browser supplies Origin or Referer, it must be same-origin or listed in
 `MODELPORT_ALLOWED_ORIGINS`.
 

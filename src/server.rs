@@ -8,6 +8,7 @@ use crate::{
     auth::AuthStore,
     config::{AppConfig, ConfigIssueSeverity, RuntimeConfig},
     control::ControlStore,
+    env_compat,
     http::HttpTransport,
     metrics::Metrics,
     routes::{self, AppState, GatewaySecurityPolicy, RateLimiter, TrustedProxyConfig},
@@ -50,7 +51,7 @@ pub(crate) async fn serve() -> Result<(), AppError> {
     };
 
     let listener = TcpListener::bind(bind_addr).await?;
-    info!(%bind_addr, "ModelPort listening");
+    info!(%bind_addr, "ModelGate listening");
 
     axum::serve(
         listener,
@@ -63,7 +64,7 @@ pub(crate) async fn serve() -> Result<(), AppError> {
 }
 
 fn stream_concurrency_limit(default: usize) -> usize {
-    std::env::var("MODELPORT_MAX_CONCURRENT_STREAMS")
+    env_compat::var("MODELPORT_MAX_CONCURRENT_STREAMS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(default)

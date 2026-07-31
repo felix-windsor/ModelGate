@@ -1,7 +1,11 @@
 /target
 .env
+.env.bak
 .env.backup-*
 .modelport/
+node_modules/
+dist/
+*.tsbuildinfo
 .claude/settings.json
 dashboard/playwright-report/
 dashboard/test-results/

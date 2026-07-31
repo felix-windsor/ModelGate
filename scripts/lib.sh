@@ -23,14 +23,56 @@ load_env() {
     die "missing env file: $ENV_FILE. Copy .env.example to .env and fill real keys."
   fi
 
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
+  load_env_file "$ENV_FILE"
 
-  MODELPORT_BIND="${MODELPORT_BIND:-127.0.0.1:17878}"
-  MODELPORT_AUTH_TOKEN="${MODELPORT_AUTH_TOKEN:-${ANTHROPIC_AUTH_TOKEN:-}}"
-  export MODELPORT_BIND MODELPORT_AUTH_TOKEN MODELPORT_ENV_FILE="$ENV_FILE"
+  # Keep operational scripts aligned with runtime configuration: ModelGate names
+  # take precedence while ModelPort names remain supported during migration.
+  MODELPORT_BIND="${MODELGATE_BIND:-${MODELPORT_BIND:-127.0.0.1:17878}}"
+  MODELPORT_AUTH_TOKEN="${MODELGATE_AUTH_TOKEN:-${MODELPORT_AUTH_TOKEN:-${ANTHROPIC_AUTH_TOKEN:-}}}"
+  MODELPORT_ADMIN_USERNAME="${MODELGATE_ADMIN_USERNAME:-${MODELPORT_ADMIN_USERNAME:-admin}}"
+  MODELPORT_ADMIN_PASSWORD="${MODELGATE_ADMIN_PASSWORD:-${MODELPORT_ADMIN_PASSWORD:-}}"
+  export MODELPORT_BIND MODELPORT_AUTH_TOKEN MODELPORT_ADMIN_USERNAME MODELPORT_ADMIN_PASSWORD MODELPORT_ENV_FILE="$ENV_FILE"
+}
+
+load_env_file() {
+  local file="$1"
+  local line key value first last
+  local line_number=0
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    ((line_number += 1))
+    line="${line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+
+    if [[ "$line" == export[[:space:]]* ]]; then
+      line="${line#export}"
+      line="${line#"${line%%[![:space:]]*}"}"
+    fi
+    if [[ "$line" != *=* ]]; then
+      die "$file:$line_number: expected KEY=VALUE"
+    fi
+
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      die "$file:$line_number: invalid environment variable name"
+    fi
+
+    value="${value#"${value%%[![:space:]]*}"}"
+    first="${value:0:1}"
+    last="${value: -1}"
+    if [[ "$first" == "'" || "$first" == '"' ]]; then
+      if [[ ${#value} -lt 2 || "$last" != "$first" ]]; then
+        die "$file:$line_number: unterminated quoted value for $key"
+      fi
+      value="${value:1:${#value}-2}"
+    fi
+
+    export "$key=$value"
+  done < "$file"
 }
 
 require_runtime_dir() {

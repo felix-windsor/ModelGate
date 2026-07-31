@@ -19,6 +19,7 @@ test.describe('provider management', () => {
     const secondModel = `e2e-model-b-${suffix}`
 
     await page.goto('/models')
+    await page.getByRole('group', { name: '上游与模型任务域' }).getByRole('button', { name: /^Provider/ }).click()
     await page.getByRole('tab', { name: 'Provider 与凭证' }).click()
     await page.getByRole('button', { name: '新增 Provider' }).click()
 
@@ -70,6 +71,7 @@ test.describe('provider management', () => {
     const model = `e2e-pool-model-${suffix}`
 
     await page.goto('/models')
+    await page.getByRole('group', { name: '上游与模型任务域' }).getByRole('button', { name: /^Provider/ }).click()
     await page.getByRole('tab', { name: 'Provider 与凭证' }).click()
     await page.getByRole('button', { name: '新增 Provider' }).click()
 

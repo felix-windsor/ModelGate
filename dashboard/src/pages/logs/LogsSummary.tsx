@@ -51,13 +51,13 @@ export function LogsSummaryGrid({
 }) {
   const totalRequests = summary?.totalRequests || 0
   const successRequests = summary?.successRequests || 0
-  const successRate = totalRequests > 0 ? (successRequests / totalRequests) * 100 : 0
+  const successRate = totalRequests > 0 ? (successRequests / totalRequests) * 100 : null
   const cacheTokens = (summary?.totalCacheWriteTokens || 0) + (summary?.totalCacheReadTokens || 0)
 
   return (
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <SummaryMetric
-        label="消耗费用"
+        label="估算费用"
         value={formatMoney(summary?.totalCostEstimate || 0, 4)}
         helper={`${formatInteger(totalRequests)} 次调用`}
         icon={BadgeDollarSign}
@@ -65,8 +65,10 @@ export function LogsSummaryGrid({
       />
       <SummaryMetric
         label="成功率"
-        value={formatPercent(successRate)}
-        helper={`${formatInteger(successRequests)} 成功 / ${formatInteger(totalRequests)} 总计`}
+        value={successRate === null ? '—' : formatPercent(successRate)}
+        helper={successRate === null
+          ? '没有请求，不能推断成功率'
+          : `${formatInteger(successRequests)} 成功 / ${formatInteger(totalRequests)} 总计`}
         icon={Activity}
         tone="emerald"
       />

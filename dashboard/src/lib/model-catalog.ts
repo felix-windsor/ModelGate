@@ -376,6 +376,6 @@ export function providerEnv(template: ProviderTemplate): string {
   return [
     `export ${template.baseUrlEnv}=${template.baseUrl}`,
     keyLine,
-    `export MODELPORT_ENABLE_${template.id.toUpperCase()}=1`,
+    `export MODELGATE_ENABLE_${template.id.toUpperCase()}=1`,
   ].join('\n')
 }

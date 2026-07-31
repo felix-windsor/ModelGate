@@ -1,6 +1,6 @@
-# ModelPort Dashboard
+# ModelGate Dashboard
 
-The dashboard is ModelPort's browser control plane. It is built with React,
+The dashboard is ModelGate's browser control plane. It is built with React,
 TypeScript, Vite, Tailwind CSS, local shadcn-style primitives, TanStack Query,
 Table and Virtual, Recharts, Zustand, and Playwright.
 
@@ -13,7 +13,7 @@ responses, and it is not a chat interface.
 ## Requirements
 
 - Node.js 24 and npm (matching CI).
-- A running ModelPort backend for real mode.
+- A running ModelGate backend for real mode.
 - Playwright Chromium and host dependencies for E2E tests.
 
 Install reproducibly:
@@ -41,11 +41,13 @@ npm run dev
 
 The default URL is `http://127.0.0.1:5173`. Vite proxies `/admin`, `/v1`,
 `/livez`, `/readyz`, `/health`, and `/metrics` to the backend on port 17878.
-Set `MODELPORT_VITE_PROXY_TARGET` to another backend origin when isolating E2E
+Set `MODELGATE_VITE_PROXY_TARGET` to another backend origin when isolating E2E
 runs or developing against multiple local instances; the default is
-`http://127.0.0.1:17878`.
+`http://127.0.0.1:17878`. The legacy `MODELPORT_VITE_PROXY_TARGET` remains a
+temporary fallback.
 
-Login uses `MODELPORT_ADMIN_USERNAME` and `MODELPORT_ADMIN_PASSWORD`. The router
+Login uses `MODELGATE_ADMIN_USERNAME` and `MODELGATE_ADMIN_PASSWORD`; legacy
+`MODELPORT_*` names remain accepted during the migration window. The router
 token is for data-plane clients and metrics, not normal dashboard login.
 
 ## Same-Origin Requirement
@@ -56,13 +58,13 @@ origin through Vite, the Docker Nginx image, or another reverse proxy.
 `VITE_API_BASE_URL` changes the browser fetch origin at build time, but the
 backend does not currently emit general CORS headers. Do not point it at a
 different browser origin unless a trusted proxy implements and tests the full
-CORS/credential policy. `MODELPORT_ALLOWED_ORIGINS` only affects dashboard write
+CORS/credential policy. `MODELGATE_ALLOWED_ORIGINS` only affects dashboard write
 validation; it is not a CORS switch.
 
 ## Mock Mode
 
 ```bash
-VITE_MODELPORT_MOCK=1 npm run dev
+VITE_MODELGATE_MOCK=1 npm run dev
 ```
 
 Mock mode is for component/layout work. Mock values, synthetic trace panels, and

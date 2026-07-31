@@ -32,10 +32,10 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
 
   // Keyboard shortcut hint for command palette
   const [isMac] = useState(() => navigator.platform.includes('Mac'))
-  const openCommandPalette = () => document.dispatchEvent(new CustomEvent('modelport:open-command-palette'))
+  const openCommandPalette = () => document.dispatchEvent(new CustomEvent('modelgate:open-command-palette'))
 
   return (
-    <header className="flex h-14 items-center justify-between border-b border-border/50 bg-background/80 backdrop-blur-xl px-4 md:px-6">
+    <header className="flex h-[72px] items-center justify-between border-b border-border/70 bg-background/88 px-4 backdrop-blur-xl md:px-8">
       <div className="flex items-center gap-3 min-w-0">
         {isMobile && (
           <Button
@@ -65,13 +65,13 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
         <Button
           variant="outline"
           size="sm"
-          className="hidden h-8 gap-2 text-xs text-muted-foreground md:flex"
+          className="hidden h-9 min-w-48 justify-start gap-2 border-border/90 bg-card/80 text-xs text-muted-foreground md:flex"
           onClick={openCommandPalette}
           aria-label="打开快速导航"
         >
           <Search className="h-3.5 w-3.5" />
           <span>快速跳转</span>
-          <kbd className="pointer-events-none ml-1 select-none rounded border bg-muted px-1 text-[10px] font-medium">
+          <kbd className="pointer-events-none ml-auto select-none rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium">
             {isMac ? '⌘' : 'Ctrl+'}K
           </kbd>
         </Button>
@@ -109,8 +109,8 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" className="relative h-8 w-8 rounded-full" aria-label="打开账户菜单">
-              <Avatar className="h-8 w-8 ring-2 ring-primary/20">
-                <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
+              <Avatar className="h-8 w-8 rounded-lg ring-1 ring-primary/20">
+                <AvatarFallback className="rounded-lg bg-primary text-primary-foreground text-xs font-semibold">
                   {currentUser?.username?.charAt(0).toUpperCase() || 'U'}
                 </AvatarFallback>
               </Avatar>

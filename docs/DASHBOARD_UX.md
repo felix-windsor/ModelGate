@@ -1,6 +1,6 @@
 # Dashboard Experience Contract
 
-This document defines the user-facing contract for the ModelPort control plane.
+This document defines the user-facing contract for the ModelGate control plane.
 It complements the API and operations documents; it does not redefine backend
 behavior.
 
@@ -33,10 +33,11 @@ The primary navigation is grouped by operator intent:
 
 | Group | Pages | Main question |
 | --- | --- | --- |
-| Run | Dashboard, Request Logs | Is the gateway working and what changed? |
-| Connect | Models and Providers, API Keys | Where does traffic route and how do clients connect? |
-| Govern | Users, Quotas | Who can call which resources and under what limit? |
-| System | Runtime Settings and Operations | Which deployment facts are active and what can be diagnosed safely? |
+| Run | Overview, Requests | Is the gateway working and what changed? |
+| Route | Upstreams and Models | Where does traffic route and which Provider backs it? |
+| Access | Client Keys | How do clients authenticate to the gateway? |
+| Govern | Users and Teams, Quota Policies | Who can call which resources and under what limit? |
+| System | Settings and Diagnostics | Which deployment facts are active and what can be diagnosed safely? |
 
 Navigation, quick search, and direct routes follow the same role policy. An
 administrator sees management actions. A normal user sees only owned workflows.
@@ -71,7 +72,11 @@ healthy.
 
 ## Page Contracts
 
-### Dashboard
+### Overview
+
+- Lead with **Gateway Pulse / 网关脉搏**: instance reachability, current default
+  route, Provider runtime-health records, and recent anomalies. Configuration
+  readiness and runtime health remain distinct conclusions.
 
 - Keep the primary row limited to range-consistent requests, success, estimated
   cost, and clearly labelled process latency.
@@ -83,7 +88,12 @@ healthy.
 - Empty charts show a useful next action. Provider and error summaries link to
   the page where the operator can act.
 
-### Models And Providers
+### Upstreams And Models
+
+- Use a two-level task structure rather than six peer tabs: **Route Catalog**
+  (models/routes, aliases, default route), **Provider** (Provider and
+  credentials), and **Policy and Capabilities** (protocol capabilities and
+  restart-required templates).
 
 - Separate model routes, Provider/credential setup, protocol capabilities,
   aliases, default routing, and restart-required templates.
@@ -93,8 +103,11 @@ healthy.
 - Forms start with identity, endpoint, credential reference, and models; protocol
   tuning remains secondary and clearly describes its effect.
 
-### Client API Keys
+### Client Keys
 
+- In Chinese UI, call the issued secret **客户端密钥** and upstream references
+  **Provider 凭证**. In protocol examples, `API key` remains acceptable when it
+  names the Anthropic SDK field rather than the product object.
 - Call the issued secret a **client API key** and upstream references
   **Provider credentials**.
 - The full client secret appears once. The user must explicitly acknowledge that
@@ -108,7 +121,7 @@ healthy.
 - List every active rolling spend window and its source. Do not invent usage
   percentages when the backend does not return usage.
 
-### Users And Quotas
+### Users And Teams / Quota Policies
 
 - Search and filter users by identity, role, and status. Role descriptions state
   actual capabilities.
@@ -118,7 +131,7 @@ healthy.
 - A zero quota is an explicit blocking rule with confirmation. Positive limits
   are validated, and UTC calendar boundaries are shown.
 
-### Request Logs
+### Requests
 
 - Text filters are actually debounced. Time shortcuts write local
   `datetime-local` values without a UTC offset shift.
@@ -133,7 +146,7 @@ healthy.
 - Persisted fields, reconstructed summaries, and general protocol capability
   references are visibly distinct.
 
-### Runtime Settings And Operations
+### Settings And Diagnostics
 
 - Runtime settings are read-only deployment facts unless an endpoint genuinely
   supports a dynamic change.
@@ -182,3 +195,16 @@ npm run e2e
 Also inspect logged-in desktop and 390 px mobile views for every primary page.
 Verify there is no page-level horizontal overflow, no console/page error, and
 that loading, failure, empty, populated, and permission states remain truthful.
+
+## Brand And Compatibility
+
+- User-visible product naming, document title, favicon, diagnostic download
+  name, and dashboard-local storage/event identifiers use **ModelGate**.
+- The initial theme follows the operating-system preference. A saved light or
+  dark choice still wins on later visits.
+- New frontend writes send `X-ModelGate-CSRF`; the backend accepts both that
+  header and legacy `X-ModelPort-CSRF` during the compatibility window.
+- Runtime configuration reads `MODELGATE_*` first and falls back to matching
+  legacy `MODELPORT_*` names. State paths, crate/binary names, metrics, service
+  names, and backup metadata remain legacy contracts until a separately planned
+  migration.

@@ -1,4 +1,5 @@
 import { clearSessionQueries } from '@/lib/query-client'
+import { BRAND_STORAGE_KEYS } from '@/lib/brand-storage'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -20,8 +21,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (options.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  if (!['GET', 'HEAD'].includes(method) && !headers.has('X-ModelPort-CSRF')) {
-    headers.set('X-ModelPort-CSRF', '1')
+  if (!['GET', 'HEAD'].includes(method) && !headers.has('X-ModelGate-CSRF')) {
+    headers.set('X-ModelGate-CSRF', '1')
   }
 
   const response = await fetch(`${BASE_URL}${path}`, {
@@ -37,9 +38,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     if (window.location.pathname !== '/login') {
       clearSessionQueries()
       try {
-        window.sessionStorage.setItem('modelport_auth_notice', '会话已过期，请重新登录后继续。')
+        window.sessionStorage.setItem(BRAND_STORAGE_KEYS.authNotice, '会话已过期，请重新登录后继续。')
         window.sessionStorage.setItem(
-          'modelport_return_to',
+          BRAND_STORAGE_KEYS.returnTo,
           `${window.location.pathname}${window.location.search}${window.location.hash}`,
         )
       } catch {

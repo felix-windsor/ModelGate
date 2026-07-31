@@ -1,0 +1,13 @@
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.read-scope {
+  padding: 5px 8px;
+  border-radius: 99px;
+  color: #6f716a;
+  background: #ece9e2;
+  font: 7px var(--mono);
+  letter-spacing: .08em;
+}

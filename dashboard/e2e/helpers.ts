@@ -4,29 +4,29 @@ import { expect, type Page } from '@playwright/test'
 
 type EnvMap = Record<string, string>
 
-export interface ModelPortE2EEnv {
+export interface ModelGateE2EEnv {
   adminUsername: string
   adminPassword: string
   authToken: string
 }
 
-export function modelPortEnv(): ModelPortE2EEnv {
-  const fileEnv = readEnvFile(process.env.MODELPORT_ENV_FILE || path.resolve(process.cwd(), '..', '.env'))
+export function modelGateEnv(): ModelGateE2EEnv {
+  const fileEnv = readEnvFile(process.env.MODELGATE_ENV_FILE || process.env.MODELPORT_ENV_FILE || path.resolve(process.cwd(), '..', '.env'))
   const env = { ...fileEnv, ...process.env }
   return {
-    adminUsername: env.MODELPORT_ADMIN_USERNAME || 'admin',
-    adminPassword: env.MODELPORT_ADMIN_PASSWORD || '',
-    authToken: env.MODELPORT_AUTH_TOKEN || env.ANTHROPIC_AUTH_TOKEN || '',
+    adminUsername: env.MODELGATE_ADMIN_USERNAME || env.MODELPORT_ADMIN_USERNAME || 'admin',
+    adminPassword: env.MODELGATE_ADMIN_PASSWORD || env.MODELPORT_ADMIN_PASSWORD || '',
+    authToken: env.MODELGATE_AUTH_TOKEN || env.MODELPORT_AUTH_TOKEN || env.ANTHROPIC_AUTH_TOKEN || '',
   }
 }
 
-export function requireE2EEnv(): ModelPortE2EEnv {
-  const env = modelPortEnv()
+export function requireE2EEnv(): ModelGateE2EEnv {
+  const env = modelGateEnv()
   if (!env.adminPassword) {
-    throw new Error('MODELPORT_ADMIN_PASSWORD is required for dashboard E2E tests')
+    throw new Error('MODELGATE_ADMIN_PASSWORD or legacy MODELPORT_ADMIN_PASSWORD is required for dashboard E2E tests')
   }
   if (!env.authToken) {
-    throw new Error('MODELPORT_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is required for dashboard E2E tests')
+    throw new Error('MODELGATE_AUTH_TOKEN, legacy MODELPORT_AUTH_TOKEN, or ANTHROPIC_AUTH_TOKEN is required for dashboard E2E tests')
   }
   return env
 }
@@ -37,11 +37,11 @@ export async function login(page: Page, env = requireE2EEnv()) {
   await page.locator('#password').fill(env.adminPassword)
   await page.getByRole('button', { name: /^登录$/ }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
-  await expect(page.getByRole('heading', { name: '仪表盘' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '概览' })).toBeVisible()
 }
 
 export function csrfHeaders() {
-  return { 'X-ModelPort-CSRF': '1' }
+  return { 'X-ModelGate-CSRF': '1' }
 }
 
 export function dateTimeLocal(timestamp: number): string {

@@ -1,9 +1,10 @@
-use std::{collections::BTreeMap, env};
+use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
 use crate::{
     control::{PublicApiKey, PublicQuota},
+    env_compat,
     provider_status::{provider_account_issue, provider_failure_guidance},
     usage::{DAY_MS, UsageCostRecord, usage_cost_for_team},
 };
@@ -283,7 +284,7 @@ fn provider_credential_row_with_health<R: ProviderCredentialViewRecord>(
         "baseUrl": record.base_url(),
         "status": record.status(),
         "active": active,
-        "hasApiKey": env::var(record.api_key_env()).ok().is_some_and(|value| !value.trim().is_empty()),
+        "hasApiKey": env_compat::var(record.api_key_env()).ok().is_some_and(|value| !value.trim().is_empty()),
         "health": health.cloned(),
         "createdAt": record.created_at_ms().to_string(),
         "updatedAt": record.updated_at_ms().to_string(),

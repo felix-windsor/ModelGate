@@ -14,8 +14,8 @@ test.describe('users and API keys', () => {
   test('admin can see, edit, and clean up a user and API key', async ({ page }) => {
     const suffix = Date.now()
     const username = `e2e_user_${suffix}`
-    const email = `${username}@modelport.local`
-    const updatedEmail = `${username}+updated@modelport.local`
+    const email = `${username}@modelgate.local`
+    const updatedEmail = `${username}+updated@modelgate.local`
     const password = 'e2e-password-12345'
 
     const createUserResponse = await page.request.post('/admin/users', {
@@ -84,7 +84,7 @@ test.describe('users and API keys', () => {
       headers: csrfHeaders(),
       data: {
         username,
-        email: `${username}@modelport.local`,
+        email: `${username}@modelgate.local`,
         password: 'e2e-password-12345',
         role: 'user',
         status: 'active',
@@ -94,7 +94,7 @@ test.describe('users and API keys', () => {
 
     await page.goto('/api-keys')
     await page.getByRole('button', { name: '创建密钥' }).click()
-    const dialog = page.getByRole('dialog', { name: '创建 API 密钥' })
+    const dialog = page.getByRole('dialog', { name: '创建客户端密钥' })
     await dialog.locator('#create-key-user').click()
     await page.getByRole('option', { name: new RegExp(username) }).click()
     await dialog.getByLabel('名称').fill(`e2e_reveal_key_${suffix}`)

@@ -3,7 +3,9 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
-const backendTarget = process.env.MODELPORT_VITE_PROXY_TARGET || 'http://127.0.0.1:17878'
+const backendTarget = process.env.MODELGATE_VITE_PROXY_TARGET
+  || process.env.MODELPORT_VITE_PROXY_TARGET
+  || 'http://127.0.0.1:17878'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

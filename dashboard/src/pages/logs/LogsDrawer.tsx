@@ -346,9 +346,9 @@ function OverviewTab({
             : '未返回价格'}
         />
         <DetailLine label="计算过程" value={costFormula(log)} mono />
-        <DetailLine label="输入成本" value={formatMoney(cost?.inputCost || 0, 6)} mono />
-        <DetailLine label="缓存成本" value={`${formatMoney(cost?.cacheWriteCost || 0, 6)} / ${formatMoney(cost?.cacheReadCost || 0, 6)}`} mono />
-        <DetailLine label="输出成本" value={formatMoney(cost?.outputCost || 0, 6)} mono />
+        <DetailLine label="输入估算费用" value={formatMoney(cost?.inputCost || 0, 6)} mono />
+        <DetailLine label="缓存估算费用" value={`${formatMoney(cost?.cacheWriteCost || 0, 6)} / ${formatMoney(cost?.cacheReadCost || 0, 6)}`} mono />
+        <DetailLine label="输出估算费用" value={formatMoney(cost?.outputCost || 0, 6)} mono />
         <DetailLine label="花费" value={formatMoney(log.costEstimate || 0, 6)} mono />
         <DetailLine label="计费模式" value={billingModeLabel(log.billingMode)} />
       </DetailSection>
@@ -549,7 +549,7 @@ function ToolUseTab({ log }: { log: RequestLog }) {
             ['input_json_delta', '聚合工具参数片段'],
             ['content_block_stop', '完成 schema 与 tool_use_id 约束'],
             ['message_delta', '映射 usage 与 stop_reason'],
-            ['message_stop', '完成日志、成本和错误归一化'],
+            ['message_stop', '完成日志、估算费用和错误归一化'],
           ].map(([event, detail]) => (
             <div key={event} className="grid gap-2 px-4 py-3 sm:grid-cols-[150px_1fr]">
               <code className="font-mono text-xs text-blue-700 dark:text-blue-300">{event}</code>

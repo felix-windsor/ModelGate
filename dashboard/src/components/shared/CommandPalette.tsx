@@ -32,9 +32,11 @@ export function CommandPalette() {
     }
     document.addEventListener('keydown', onKeyDown)
     const openPalette = () => setOpen(true)
+    document.addEventListener('modelgate:open-command-palette', openPalette)
     document.addEventListener('modelport:open-command-palette', openPalette)
     return () => {
       document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('modelgate:open-command-palette', openPalette)
       document.removeEventListener('modelport:open-command-palette', openPalette)
     }
   }, [])

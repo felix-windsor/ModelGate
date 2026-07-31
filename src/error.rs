@@ -176,7 +176,7 @@ fn error_hint(error: &AppError) -> &'static str {
             "检查环境变量、配置文件和供应商 API Key 后重启 ModelPort。"
         }
         AppError::Database(_) => {
-            "检查 MODELPORT_DATABASE_URL、PostgreSQL 容器健康状态和数据库权限。"
+            "检查 MODELGATE_DATABASE_URL、PostgreSQL 容器健康状态和数据库权限。"
         }
         AppError::Forbidden(_) => "当前账号权限不足，或 API Key 的归属/IP 策略拒绝了本次操作。",
         AppError::QuotaExceeded(_) => {

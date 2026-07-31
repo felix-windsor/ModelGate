@@ -82,10 +82,7 @@ load_doctor_env() {
   if [[ ! -f "$ENV_FILE" ]]; then
     fail "missing env file: $ENV_FILE"
   else
-    set -a
-    # shellcheck disable=SC1090
-    source "$ENV_FILE"
-    set +a
+    load_env_file "$ENV_FILE"
     ok "loaded env file: $ENV_FILE"
   fi
 

@@ -299,13 +299,13 @@ export function LogsFilters({
               />
             </FilterField>
 
-            <FilterField label="API Key 标签" icon={WalletCards} className="xl:col-span-2">
+            <FilterField label="客户端密钥标签" icon={WalletCards} className="xl:col-span-2">
               <DebouncedInput
                 placeholder="例如：研发组"
                 className="h-10"
                 value={filters.group || ''}
                 onChange={(v) => update({ group: v || undefined })}
-                ariaLabel="按 API Key 标签筛选"
+                ariaLabel="按客户端密钥标签筛选"
               />
             </FilterField>
 

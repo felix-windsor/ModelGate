@@ -148,7 +148,7 @@ export function LogsPage() {
                 {formatInteger(total)} 条结果
               </Badge>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight">请求日志</h1>
+            <h1 className="text-2xl font-bold tracking-tight">请求</h1>
             <p className="max-w-3xl text-sm text-muted-foreground">
               从真实请求记录中排查路由、身份、缓存、计费与延迟；最后更新于 {updatedAt}。
             </p>

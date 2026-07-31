@@ -1,5 +1,5 @@
 use std::{
-    env, fs,
+    fs,
     fs::{File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
@@ -15,7 +15,7 @@ use postgres::{Client, NoTls};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::error::AppError;
+use crate::{env_compat, error::AppError};
 
 const STATE_TABLE: &str = "modelport_state";
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -227,7 +227,7 @@ fn sync_directory(_path: &Path) -> io::Result<()> {
 }
 
 fn database_url() -> Option<String> {
-    env::var("MODELPORT_DATABASE_URL")
+    env_compat::var("MODELPORT_DATABASE_URL")
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())

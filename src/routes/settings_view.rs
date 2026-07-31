@@ -35,7 +35,7 @@ pub(super) fn settings_row(state: &AppState) -> Value {
         },
         "auth": {
             "enabled": config.auth_token.is_some(),
-            "tokenEnvVar": "MODELPORT_AUTH_TOKEN",
+            "tokenEnvVar": "MODELGATE_AUTH_TOKEN",
             "allowNoAuth": config.auth_token.is_none(),
         },
         "gateway": {
@@ -101,7 +101,7 @@ fn setup_row(state: &AppState, config: &AppConfig) -> Value {
             "API 认证",
             config.auth_token.is_some(),
             "已启用请求认证",
-            "未配置 MODELPORT_AUTH_TOKEN",
+            "未配置 MODELGATE_AUTH_TOKEN",
         ),
         setup_check(
             "providers",

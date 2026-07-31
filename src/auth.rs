@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeMap, HashMap},
-    env,
     path::PathBuf,
     sync::{
         Mutex,
@@ -20,7 +19,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{config::AppConfig, error::AppError, storage::JsonStore};
+use crate::{config::AppConfig, env_compat, error::AppError, storage::JsonStore};
 
 pub const ADMIN_SESSION_COOKIE: &str = "modelport_admin_session";
 
@@ -597,23 +596,23 @@ impl AuthStore {
             return Ok(());
         }
 
-        let password = env::var("MODELPORT_ADMIN_PASSWORD")
+        let password = env_compat::var("MODELPORT_ADMIN_PASSWORD")
             .ok()
             .or_else(|| config.auth_token.clone())
             .ok_or_else(|| {
                 AppError::Config(
-                    "MODELPORT_ADMIN_PASSWORD is required to bootstrap the first admin user"
+                    "MODELGATE_ADMIN_PASSWORD is required to bootstrap the first admin user"
                         .to_owned(),
                 )
             })?;
         validate_bootstrap_password(&password)?;
 
         let username = normalize_username(
-            &env::var("MODELPORT_ADMIN_USERNAME").unwrap_or_else(|_| "admin".to_owned()),
+            &env_compat::var("MODELPORT_ADMIN_USERNAME").unwrap_or_else(|_| "admin".to_owned()),
         )?;
         let email = validate_email(
-            &env::var("MODELPORT_ADMIN_EMAIL")
-                .unwrap_or_else(|_| "admin@modelport.local".to_owned()),
+            &env_compat::var("MODELPORT_ADMIN_EMAIL")
+                .unwrap_or_else(|_| "admin@modelgate.local".to_owned()),
         )?;
         let now_ms = now_millis();
         let user = AdminUserRecord {
@@ -913,24 +912,24 @@ fn hash_session_token(token: &str) -> String {
 }
 
 fn auth_store_path() -> PathBuf {
-    if let Ok(path) = env::var("MODELPORT_AUTH_STORE_PATH") {
+    if let Ok(path) = env_compat::var("MODELPORT_AUTH_STORE_PATH") {
         return PathBuf::from(path);
     }
-    env::var("MODELPORT_STATE_DIR")
+    env_compat::var("MODELPORT_STATE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from(".modelport"))
         .join("admin-auth.json")
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    env::var(name)
+    env_compat::var(name)
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(default)
 }
 
 fn env_flag(name: &str) -> bool {
-    env::var(name)
+    env_compat::var(name)
         .ok()
         .is_some_and(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "on"))
 }

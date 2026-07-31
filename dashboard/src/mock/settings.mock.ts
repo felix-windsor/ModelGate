@@ -8,7 +8,7 @@ export const mockSettings: SystemSettings = {
   },
   auth: {
     enabled: true,
-    tokenEnvVar: 'MODELPORT_AUTH_TOKEN',
+    tokenEnvVar: 'MODELGATE_AUTH_TOKEN',
     allowNoAuth: false,
   },
   gateway: {
@@ -41,8 +41,8 @@ export const mockSettings: SystemSettings = {
     apiEndpoint: 'http://127.0.0.1:17878/v1/messages',
     modelsEndpoint: 'http://127.0.0.1:17878/v1/models',
     adminEndpoint: 'http://127.0.0.1:17878/admin',
-    controlDataPath: '/home/user/.modelport/control-plane.json',
-    authDataPath: '/home/user/.modelport/auth.json',
+    controlDataPath: '/home/user/.modelgate/control-plane.json',
+    authDataPath: '/home/user/.modelgate/auth.json',
   },
   setup: {
     ready: true,

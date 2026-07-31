@@ -164,7 +164,7 @@ export function QuotasPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="配额管理"
+        title="配额策略"
         description="按用户限制 Token、请求数或费用；周期均按 UTC 自然边界重置"
         action={{ label: '新建配额', onClick: openCreateQuotaDialog, icon: Plus }}
       />

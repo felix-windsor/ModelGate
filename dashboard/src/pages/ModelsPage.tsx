@@ -136,6 +136,36 @@ interface ModelRow {
 
 const ALL = '__all__'
 
+const MODEL_TASK_GROUPS = [
+  {
+    id: 'catalog',
+    label: '路由目录',
+    description: '组织客户端可用的模型名称、稳定别名与默认路由。',
+    tabs: [
+      { value: 'library', label: '模型与路由' },
+      { value: 'aliases', label: '别名' },
+      { value: 'routing', label: '默认路由' },
+    ],
+  },
+  {
+    id: 'providers',
+    label: 'Provider',
+    description: '管理上游接入、Provider 凭证、配置 readiness 与运行健康记录。',
+    tabs: [
+      { value: 'providers', label: 'Provider 与凭证' },
+    ],
+  },
+  {
+    id: 'policy',
+    label: '策略与能力',
+    description: '核对协议转换、streaming、Tool Use 能力与需要重启的配置模板。',
+    tabs: [
+      { value: 'capabilities', label: '协议能力' },
+      { value: 'templates', label: '配置模板' },
+    ],
+  },
+] as const
+
 export function ModelsPage() {
   const {
     data: providers = [],
@@ -303,6 +333,9 @@ export function ModelsPage() {
     () => validateAliasForm(aliasForm.alias, aliasForm.target),
     [aliasForm.alias, aliasForm.target],
   )
+  const activeTaskGroup = MODEL_TASK_GROUPS.find((group) => (
+    group.tabs.some((tab) => tab.value === activeTab)
+  )) ?? MODEL_TASK_GROUPS[0]
 
   const copyText = async (text: string) => {
     try {
@@ -373,10 +406,10 @@ export function ModelsPage() {
     const payload = providerPayloadFromForm(providerForm, !editingProvider)
     const options = {
       onSuccess: (provider: Provider) => {
-        toast.success(editingProvider ? `已更新供应商 ${provider.displayName}` : `已新增供应商 ${provider.displayName}`)
+        toast.success(editingProvider ? `已更新 Provider ${provider.displayName}` : `已新增 Provider ${provider.displayName}`)
         closeProviderDialog()
       },
-      onError: (error: unknown) => toast.error(error instanceof Error ? error.message : '保存供应商失败'),
+      onError: (error: unknown) => toast.error(error instanceof Error ? error.message : '保存 Provider 失败'),
     }
 
     if (editingProvider) {
@@ -421,7 +454,7 @@ export function ModelsPage() {
     const disabled = provider.status !== 'disabled'
     setProviderDisabled.mutate({ providerId: provider.id, disabled }, {
       onSuccess: () => toast.success(disabled ? `已禁用 ${provider.displayName}` : `已恢复 ${provider.displayName}`),
-      onError: (error) => toast.error(error instanceof Error ? error.message : '更新供应商状态失败'),
+      onError: (error) => toast.error(error instanceof Error ? error.message : '更新 Provider 状态失败'),
     })
   }
 
@@ -455,7 +488,7 @@ export function ModelsPage() {
     if (!deleteTarget) return
     deleteProvider.mutate({ providerId: deleteTarget.id, force }, {
       onSuccess: () => {
-        toast.success(`已删除供应商 ${deleteTarget.displayName}`)
+        toast.success(`已删除 Provider ${deleteTarget.displayName}`)
         setDeleteTarget(null)
         setDeleteBlock(null)
         setDeleteConfirmation('')
@@ -466,7 +499,7 @@ export function ModelsPage() {
           setDeleteBlock(blocked)
           return
         }
-        toast.error(error instanceof Error ? error.message : '删除供应商失败')
+        toast.error(error instanceof Error ? error.message : '删除 Provider 失败')
       },
     })
   }
@@ -508,9 +541,9 @@ export function ModelsPage() {
 
   const handleSetDefaultProvider = (providerId: string) => {
     updateDefault.mutate(providerId, {
-      onSuccess: () => toast.success(`默认供应商已设为 ${providerId}`),
+      onSuccess: () => toast.success(`默认 Provider 已设为 ${providerId}`),
       onError: (error) => toast.error(
-        error instanceof Error ? error.message : '更新默认供应商失败',
+        error instanceof Error ? error.message : '更新默认 Provider 失败',
       ),
     })
   }
@@ -552,8 +585,8 @@ export function ModelsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Provider 与模型"
-        description="管理上游接入、凭证账号、模型目录、别名和默认路由"
+        title="上游与模型"
+        description="管理 Provider、凭证、模型目录、别名和默认路由"
       />
 
       {!canManage && (
@@ -626,15 +659,45 @@ export function ModelsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="overflow-x-auto pb-1">
-          <TabsList className="h-auto min-w-max justify-start">
-            <TabsTrigger value="library">模型与路由</TabsTrigger>
-            <TabsTrigger value="providers">Provider 与凭证</TabsTrigger>
-            <TabsTrigger value="capabilities">协议能力</TabsTrigger>
-            <TabsTrigger value="aliases">别名</TabsTrigger>
-            <TabsTrigger value="routing">默认路由</TabsTrigger>
-            <TabsTrigger value="templates">配置模板</TabsTrigger>
-          </TabsList>
+        <div className="space-y-3 rounded-lg border bg-card p-3 sm:p-4">
+          <div className="grid gap-2 md:grid-cols-3" role="group" aria-label="上游与模型任务域">
+            {MODEL_TASK_GROUPS.map((group) => {
+              const selected = group.id === activeTaskGroup.id
+              return (
+                <Button
+                  key={group.id}
+                  type="button"
+                  variant={selected ? 'default' : 'ghost'}
+                  className="h-auto min-h-16 justify-start px-4 py-3 text-left"
+                  aria-pressed={selected}
+                  onClick={() => setActiveTab(group.tabs[0].value)}
+                >
+                  <span>
+                    <span className="block font-semibold">{group.label}</span>
+                    <span className={cn(
+                      'mt-1 block whitespace-normal text-xs font-normal leading-relaxed',
+                      selected ? 'text-primary-foreground/80' : 'text-muted-foreground',
+                    )}>
+                      {group.description}
+                    </span>
+                  </span>
+                </Button>
+              )
+            })}
+          </div>
+          <div className="flex flex-col gap-2 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{activeTaskGroup.label}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{activeTaskGroup.description}</p>
+            </div>
+            <div className="overflow-x-auto pb-1">
+              <TabsList className="h-auto min-w-max justify-start">
+                {activeTaskGroup.tabs.map((tab) => (
+                  <TabsTrigger key={tab.value} value={tab.value}>{tab.label}</TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+          </div>
         </div>
 
         <TabsContent value="library" className="space-y-4">
@@ -644,7 +707,7 @@ export function ModelsPage() {
               <Input
                 className="pl-8"
                 aria-label="搜索模型、Provider 或渠道"
-                placeholder="搜索模型、供应商或渠道..."
+                placeholder="搜索模型、Provider 或渠道..."
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
@@ -679,7 +742,7 @@ export function ModelsPage() {
                     <TableHead>模型</TableHead>
                     <TableHead>系列</TableHead>
                     <TableHead>首选渠道（配置）</TableHead>
-                    <TableHead className="text-center">供应商</TableHead>
+                    <TableHead className="text-center">Provider</TableHead>
                     <TableHead className="text-right">路由</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1125,7 +1188,7 @@ export function ModelsPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                同名模型会按供应商优先级解析；需要固定渠道时使用 provider:model，例如 openai:gpt-5.5。
+                同名模型会按 Provider 优先级解析；需要固定渠道时使用 provider:model，例如 openai:gpt-5.5。
               </p>
               <div className="space-y-2">
                 <Label>默认提供商</Label>
@@ -1135,7 +1198,7 @@ export function ModelsPage() {
                   onValueChange={handleSetDefaultProvider}
                 >
                   <SelectTrigger className="w-full" aria-label="默认 Provider">
-                    <SelectValue placeholder="加载默认供应商…" />
+                    <SelectValue placeholder="加载默认 Provider…" />
                   </SelectTrigger>
                   <SelectContent>
                     {activeProviders.map((provider) => (
@@ -1214,9 +1277,9 @@ export function ModelsPage() {
       <Dialog open={showProviderDialog} onOpenChange={(open) => { if (open) setShowProviderDialog(true); else closeProviderDialog() }}>
         <DialogContent className="max-h-[94vh] w-[calc(100vw-2rem)] max-w-3xl overflow-hidden">
           <DialogHeader>
-            <DialogTitle>{editingProvider ? '编辑供应商' : '新增供应商'}</DialogTitle>
+            <DialogTitle>{editingProvider ? '编辑 Provider' : '新增 Provider'}</DialogTitle>
             <DialogDescription>
-              供应商配置会写入控制面存储并立即参与运行时路由，无需重启后端。
+              Provider 配置会写入控制面存储并立即参与运行时路由，无需重启后端。
             </DialogDescription>
           </DialogHeader>
           <ScrollArea className="max-h-[70vh] pr-3">
@@ -1487,7 +1550,7 @@ export function ModelsPage() {
                 id="credential-base-url"
                 value={credentialForm.baseUrl}
                 onChange={(event) => setCredentialForm({ ...credentialForm, baseUrl: event.target.value })}
-                placeholder="可选，不填则沿用供应商 Base URL"
+                placeholder="可选，不填则沿用 Provider Base URL"
                 aria-invalid={credentialSubmitAttempted && Boolean(credentialValidation.errors.baseUrl)}
               />
             </Field>
@@ -1531,9 +1594,9 @@ export function ModelsPage() {
       }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>删除供应商</DialogTitle>
+            <DialogTitle>删除 Provider</DialogTitle>
             <DialogDescription>
-              删除后该供应商不会再参与路由；如果仍被别名、API Key 或团队策略引用，需要先确认依赖。
+              删除后该 Provider 不会再参与路由；如果仍被别名、客户端密钥或团队策略引用，需要先确认依赖。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -1656,7 +1719,7 @@ export function ModelsPage() {
           <DialogHeader>
             <DialogTitle>{selectedTemplate?.displayName}</DialogTitle>
             <DialogDescription>
-              复制到 config.toml 或 .env，重启 ModelPort 后生效。密钥仍建议放在环境变量里。
+              复制到 config.toml 或 .env，重启 ModelGate 后生效。密钥仍建议放在环境变量里。
             </DialogDescription>
           </DialogHeader>
           {selectedTemplate && (
@@ -2151,7 +2214,7 @@ function ProviderCard({
         {!credentialReady && (
           <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>需要配置 {provider.apiKeyEnv || '供应商 API Key'} 后才能发现上游模型。</span>
+            <span>需要配置 {provider.apiKeyEnv || 'Provider 凭证'} 后才能发现上游模型。</span>
           </div>
         )}
 

@@ -19,6 +19,9 @@ the source of truth for behavior and operations.
   documentation maintenance.
 - [Dashboard experience](DASHBOARD_UX.md): navigation, role behavior, data-truth
   rules, page state contracts, responsive design, and accessibility.
+- [ModelGate Dashboard redesign spec](MODELGATE_DASHBOARD_REDESIGN_SPEC.zh-CN.md):
+  proposed brand migration, information architecture, visual system, page
+  redesign, implementation slices, and acceptance criteria.
 - [systemd deployment](SYSTEMD.md): hardened single-host installation and data
   directory layout.
 - [Docker Compose](DOCKER.md): the recommended complete deployment with the

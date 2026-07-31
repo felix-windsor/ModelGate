@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    env,
     path::PathBuf,
     sync::{
         Mutex,
@@ -24,6 +23,7 @@ use crate::{
         provider_credential_health_row, provider_health_row, public_api_key, public_quota,
         public_team,
     },
+    env_compat,
     error::AppError,
     policy::{
         enforce_ip_policy, enforce_model_policy, enforce_provider_policy, enforce_spend_limit,
@@ -1103,7 +1103,7 @@ impl ControlStore {
     pub fn load() -> Result<Self, AppError> {
         let path = control_store_path();
         let store = JsonStore::open("control", path)?;
-        let usage_limit = env::var("MODELPORT_USAGE_LOG_LIMIT")
+        let usage_limit = env_compat::var("MODELPORT_USAGE_LOG_LIMIT")
             .ok()
             .and_then(|value| value.parse().ok())
             .unwrap_or(DEFAULT_USAGE_LIMIT);
@@ -1977,7 +1977,7 @@ impl ControlStore {
             return Ok(None);
         };
         provider.api_key_env = Some(record.api_key_env.clone());
-        provider.api_key = env::var(&record.api_key_env)
+        provider.api_key = env_compat::var(&record.api_key_env)
             .ok()
             .filter(|value| !value.trim().is_empty());
         if let Some(base_url) = record.base_url.clone() {
@@ -2214,7 +2214,7 @@ impl ControlStore {
             user_id: "usr_local_admin".to_owned(),
             username: "local-admin".to_owned(),
             api_key_id: None,
-            api_key_name: Some("MODELPORT_AUTH_TOKEN".to_owned()),
+            api_key_name: Some("MODELGATE_AUTH_TOKEN".to_owned()),
             api_key_group: Some("legacy".to_owned()),
             team_id: None,
             team_name: None,
@@ -3106,7 +3106,7 @@ fn provider_credential_is_usable(
     now: u64,
 ) -> bool {
     credential.status != "disabled"
-        && env::var(&credential.api_key_env)
+        && env_compat::var(&credential.api_key_env)
             .ok()
             .is_some_and(|value| !value.trim().is_empty())
         && health
@@ -3484,13 +3484,13 @@ fn client_token(headers: &HeaderMap) -> Option<&str> {
 }
 
 fn control_store_path() -> PathBuf {
-    env::var("MODELPORT_CONTROL_STORE")
+    env_compat::var("MODELPORT_CONTROL_STORE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from(".modelport").join("control-plane.json"))
 }
 
 fn env_flag(name: &str) -> bool {
-    env::var(name)
+    env_compat::var(name)
         .map(|value| {
             matches!(
                 value.as_str(),

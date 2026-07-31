@@ -101,6 +101,6 @@ describe('model feature data', () => {
   it('uses operator-facing labels for provider deletion dependencies', () => {
     expect(dependencyLabel('defaultProvider')).toBe('默认 Provider')
     expect(dependencyLabel('providerOrder')).toBe('Provider 顺序')
-    expect(dependencyLabel('apiKey')).toBe('API 密钥')
+    expect(dependencyLabel('apiKey')).toBe('客户端密钥')
   })
 })

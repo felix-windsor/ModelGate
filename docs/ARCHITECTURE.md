@@ -281,7 +281,8 @@ delivery completion is still not observed.
   process-local four-hash gate returns 429 after a five-second queue wait;
   unknown/disabled-user attempts remain in the expensive hash class, and the
   five-attempt/15-minute username lockout remains process-local.
-- Dashboard writes require a session, `X-ModelPort-CSRF`, and an allowed
+- Dashboard writes require a session, preferred `X-ModelGate-CSRF` (with
+  temporary `X-ModelPort-CSRF` compatibility), and an allowed
   Origin/Referer when the browser sends one.
 - The backend does not currently provide general cross-origin CORS headers.
   Deploy the dashboard and API behind one origin.
