@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, Server, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, Fingerprint, KeyRound, LockKeyhole, Server, ShieldCheck, UserRound } from 'lucide-react'
 import { BrandMark } from '@/components/brand/BrandMark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuthStore } from '@/stores'
+import { authService, type AuthMethods } from '@/services/auth.service'
+import {
+  buildOidcStartUrl,
+  oidcErrorMessage,
+  safeReturnPath,
+  withoutOidcError,
+} from '@/features/auth/login-auth'
 import {
   BRAND_STORAGE_KEYS,
   LEGACY_BRAND_STORAGE_KEYS,
@@ -29,12 +36,9 @@ function consumeSessionValue(key: string, legacyKey: string): string {
   }
 }
 
-function safeReturnPath(value: string | null | undefined): string {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/login')) return ''
-  return value
-}
-
 export function LoginPage() {
+  const navigate = useNavigate()
+  const location = useLocation()
   const [username, setUsername] = useState(() => readLocalValue(
     BRAND_STORAGE_KEYS.lastUsername,
     LEGACY_BRAND_STORAGE_KEYS.lastUsername,
@@ -44,6 +48,8 @@ export function LoginPage() {
   const [capsLock, setCapsLock] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [oidcError, setOidcError] = useState(() => oidcErrorMessage(location.search))
+  const [authMethods, setAuthMethods] = useState<AuthMethods | null>(null)
   const [sessionNotice] = useState(() => consumeSessionValue(
     BRAND_STORAGE_KEYS.authNotice,
     LEGACY_BRAND_STORAGE_KEYS.authNotice,
@@ -53,11 +59,11 @@ export function LoginPage() {
     LEGACY_BRAND_STORAGE_KEYS.returnTo,
   ))
   const login = useAuthStore((state) => state.login)
-  const navigate = useNavigate()
-  const location = useLocation()
   const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from
   const locationReturnTo = from?.pathname ? `${from.pathname}${from.search || ''}${from.hash || ''}` : ''
   const returnTo = safeReturnPath(locationReturnTo) || safeReturnPath(storedReturnTo) || '/dashboard'
+  const passwordEnabled = authMethods?.passwordEnabled ?? true
+  const oidcEnabled = authMethods?.oidc.enabled === true && !!authMethods.oidc.startUrl.trim()
 
   useEffect(() => {
     try {
@@ -67,6 +73,39 @@ export function LoginPage() {
       // Session storage can be unavailable in hardened browser contexts.
     }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    authService.getMethods()
+      .then((methods) => {
+        if (active) setAuthMethods(methods)
+      })
+      .catch(() => {
+        // Keep password login available when capability discovery is unavailable.
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const message = oidcErrorMessage(location.search)
+    if (!message) return
+    navigate({
+      pathname: location.pathname,
+      search: withoutOidcError(location.search),
+      hash: location.hash,
+    }, { replace: true, state: location.state })
+  }, [location.hash, location.pathname, location.search, location.state, navigate])
+
+  const handleOidcLogin = () => {
+    if (!oidcEnabled || !authMethods) return
+    try {
+      window.location.assign(buildOidcStartUrl(authMethods.oidc.startUrl, returnTo, window.location.origin))
+    } catch {
+      setOidcError('企业单点登录暂不可用，请联系管理员。')
+    }
+  }
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -164,7 +203,29 @@ export function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+          {oidcError && (
+            <div id="oidc-login-error" role="alert" aria-live="polite" className="mt-5 rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+              {oidcError}
+            </div>
+          )}
+
+          {oidcEnabled && (
+            <div className="mt-7">
+              <Button type="button" size="lg" className="h-10 w-full" onClick={handleOidcLogin}>
+                <Fingerprint className="h-4 w-4" />
+                {authMethods?.oidc.label.trim() || '企业单点登录'}
+              </Button>
+              {passwordEnabled && (
+                <div className="mt-5 flex items-center gap-3 text-[11px] text-muted-foreground" aria-hidden="true">
+                  <div className="h-px flex-1 bg-border" />
+                  <span>或使用密码</span>
+                  <div className="h-px flex-1 bg-border" />
+                </div>
+              )}
+            </div>
+          )}
+
+          {passwordEnabled && <form onSubmit={handleSubmit} className={oidcEnabled ? 'mt-5 space-y-5' : 'mt-7 space-y-5'}>
             <div className="space-y-2">
               <Label htmlFor="username" className="text-xs font-medium">用户名</Label>
               <div className="relative">
@@ -191,7 +252,12 @@ export function LoginPage() {
               {!loading && <ArrowRight className="h-4 w-4" />}
             </Button>
             <p className="flex items-start justify-center gap-2 text-center text-[11px] leading-5 text-muted-foreground"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />会话凭据存储于 HttpOnly Cookie，写操作受 CSRF 与同源策略保护。</p>
-          </form>
+          </form>}
+          {!passwordEnabled && !oidcEnabled && (
+            <p role="status" className="mt-7 rounded-lg border border-warning/30 bg-warning/10 px-3 py-3 text-center text-sm text-warning">
+              当前实例未启用可用的登录方式，请联系管理员。
+            </p>
+          )}
         </div>
       </section>
     </main>

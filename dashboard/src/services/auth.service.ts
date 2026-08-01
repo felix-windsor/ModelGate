@@ -2,15 +2,39 @@ import type { User } from '@/types'
 import { api } from '@/lib/api-client'
 import { isMockMode, mockDelay } from '@/lib/mock-mode'
 import { mockUsers } from '@/mock'
+import { BRAND_STORAGE_KEYS, LEGACY_BRAND_STORAGE_KEYS, readMigratedStorage } from '@/lib/brand-storage'
 
 interface LoginResponse {
   user: User
   expiresAt: string
 }
 
-const MOCK_SESSION_KEY = 'modelgate_mock_session'
+export interface AuthMethods {
+  passwordEnabled: boolean
+  oidc: {
+    enabled: boolean
+    label: string
+    startUrl: string
+  }
+}
+
+const MOCK_AUTH_METHODS: AuthMethods = {
+  passwordEnabled: true,
+  oidc: {
+    enabled: false,
+    label: '企业单点登录',
+    startUrl: '/admin/auth/oidc/start',
+  },
+}
+
+const MOCK_SESSION_KEY = BRAND_STORAGE_KEYS.mockSession
 
 export const authService = {
+  getMethods: (): Promise<AuthMethods> => {
+    if (!isMockMode) return api.get('/admin/auth/methods')
+    return mockDelay(MOCK_AUTH_METHODS)
+  },
+
   login: async (username: string, password: string): Promise<User> => {
     if (!username.trim() || !password) {
       throw new Error('无效的账号或密码')
@@ -40,7 +64,11 @@ export const authService = {
 
   getCurrentUser: (): Promise<User> => {
     if (!isMockMode) return api.get('/admin/auth/me')
-    const userId = window.localStorage.getItem(MOCK_SESSION_KEY)
+    const userId = readMigratedStorage(
+      window.localStorage,
+      MOCK_SESSION_KEY,
+      LEGACY_BRAND_STORAGE_KEYS.mockSession,
+    )
     const user = mockUsers.find((item) => item.id === userId)
     if (!user) return Promise.reject(new Error('Unauthorized'))
     return mockDelay(user)
