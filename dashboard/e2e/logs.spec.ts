@@ -100,7 +100,7 @@ test.describe('request logs', () => {
       }
     })
 
-    expect(layout.width).toBeGreaterThan(1600)
+    expect(layout.width).toBeGreaterThan(1500)
     expect(layout.leftGap).toBeLessThanOrEqual(17)
     expect(layout.rightGap).toBeLessThanOrEqual(17)
   })

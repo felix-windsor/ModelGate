@@ -7,6 +7,8 @@ type EnvMap = Record<string, string>
 export interface ModelPortE2EEnv {
   adminUsername: string
   adminPassword: string
+  backupAdminUsername: string
+  backupAdminPassword: string
   authToken: string
 }
 
@@ -16,6 +18,8 @@ export function modelPortEnv(): ModelPortE2EEnv {
   return {
     adminUsername: env.MODELGATE_ADMIN_USERNAME || env.MODELPORT_ADMIN_USERNAME || 'admin',
     adminPassword: env.MODELGATE_ADMIN_PASSWORD || env.MODELPORT_ADMIN_PASSWORD || '',
+    backupAdminUsername: env.MODELGATE_BACKUP_ADMIN_USERNAME || env.MODELPORT_BACKUP_ADMIN_USERNAME || '',
+    backupAdminPassword: env.MODELGATE_BACKUP_ADMIN_PASSWORD || env.MODELPORT_BACKUP_ADMIN_PASSWORD || '',
     authToken: env.MODELGATE_AUTH_TOKEN || env.MODELPORT_AUTH_TOKEN || env.ANTHROPIC_AUTH_TOKEN || '',
   }
 }
@@ -40,22 +44,94 @@ export async function login(page: Page, env = requireE2EEnv()) {
   await expect(page.getByRole('heading', { name: '运行概览' })).toBeVisible()
 }
 
-export async function seedFailedGatewayRequest(page: Page, env = requireE2EEnv()) {
-  const response = await page.request.post('/v1/chat/completions', {
-    headers: {
-      Authorization: `Bearer ${env.authToken}`,
-    },
-    data: {
-      model: 'custom:ci-model',
-      messages: [{ role: 'user', content: 'ModelPort isolated E2E ledger seed' }],
-    },
+export async function seedFailedGatewayRequest(page: Page) {
+  const suffix = Date.now()
+  const username = `e2e_log_seed_${suffix}`
+  const userInput = {
+    username,
+    email: `${username}@modelport.local`,
+    password: 'e2e-password-12345',
+    role: 'user',
+    status: 'active',
+  }
+  const userResponse = await page.request.post('/admin/users', {
+    headers: await approvedChangeHeaders(page, {
+      action: 'identity.permission',
+      target: `user:new:${username}`,
+      payload: { username, email: userInput.email, role: 'user', status: 'active' },
+    }),
+    data: userInput,
   })
-  expect(response.status()).toBeGreaterThanOrEqual(500)
-  expect(response.status()).toBeLessThan(600)
+  expect(userResponse.ok()).toBeTruthy()
+  const user = await userResponse.json() as { id: string }
+
+  const keyResponse = await page.request.post('/admin/api-keys', {
+    headers: csrfHeaders(),
+    data: { userId: user.id, username, name: `${username}_key` },
+  })
+  expect(keyResponse.ok()).toBeTruthy()
+  const clientKey = await keyResponse.json() as { id: string; key: string }
+
+  try {
+    const response = await page.request.post('/v1/messages', {
+      headers: { 'x-api-key': clientKey.key },
+      data: {
+        model: 'deepseek-v4-flash',
+        max_tokens: 16,
+        messages: [{ role: 'user', content: 'ModelPort isolated E2E ledger seed' }],
+      },
+    })
+    expect(response.status()).toBeGreaterThanOrEqual(500)
+    expect(response.status()).toBeLessThan(600)
+  } finally {
+    await page.request.delete(`/admin/api-keys/${encodeURIComponent(clientKey.id)}`, { headers: csrfHeaders() })
+    await page.request.delete(`/admin/users/${encodeURIComponent(user.id)}`, {
+      headers: await approvedChangeHeaders(page, {
+        action: 'identity.permission',
+        target: `user:${user.id}`,
+        payload: { delete: true },
+      }),
+    })
+  }
+}
+
+export async function approvedChangeHeaders(page: Page, change: {
+  action: string
+  target: string
+  payload: unknown
+}) {
+  const env = requireE2EEnv()
+  if (!env.backupAdminUsername || !env.backupAdminPassword) {
+    throw new Error('backup administrator credentials are required for high-risk E2E changes')
+  }
+  const createdResponse = await page.request.post('/admin/governance/change-requests', {
+    headers: csrfHeaders(),
+    data: { ...change, reason: 'Playwright isolated enterprise acceptance' },
+  })
+  expect(createdResponse.ok()).toBeTruthy()
+  const created = await createdResponse.json() as { id: string }
+
+  await apiLogin(page, env.backupAdminUsername, env.backupAdminPassword)
+  const approvalResponse = await page.request.post(
+    `/admin/governance/change-requests/${encodeURIComponent(created.id)}/approve`,
+    { headers: csrfHeaders() },
+  )
+  expect(approvalResponse.ok()).toBeTruthy()
+  await apiLogin(page, env.adminUsername, env.adminPassword)
+
+  return { ...csrfHeaders(), 'X-ModelPort-Change-Request-Id': created.id }
+}
+
+async function apiLogin(page: Page, username: string, password: string) {
+  const response = await page.request.post('/admin/auth/login', { data: { username, password } })
+  expect(response.ok()).toBeTruthy()
 }
 
 export function csrfHeaders() {
-  return { 'X-ModelGate-CSRF': '1' }
+  return {
+    Origin: process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:33002',
+    'X-ModelGate-CSRF': '1',
+  }
 }
 
 export function dateTimeLocal(timestamp: number): string {
@@ -82,7 +158,11 @@ export async function cleanupE2EUsers(page: Page, prefix = 'e2e_') {
   for (const user of users) {
     if (!user.username.startsWith(prefix)) continue
     await page.request.delete(`/admin/users/${encodeURIComponent(user.id)}`, {
-      headers: csrfHeaders(),
+      headers: await approvedChangeHeaders(page, {
+        action: 'identity.permission',
+        target: `user:${user.id}`,
+        payload: { delete: true },
+      }),
     }).catch(() => undefined)
   }
 }

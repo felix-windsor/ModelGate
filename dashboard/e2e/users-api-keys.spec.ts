@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { cleanupE2EUsers, csrfHeaders, login, requireE2EEnv } from './helpers'
+import { approvedChangeHeaders, cleanupE2EUsers, csrfHeaders, login, requireE2EEnv } from './helpers'
 
 test.describe('users and client keys', () => {
   test.beforeEach(async ({ page }) => {
@@ -19,14 +19,12 @@ test.describe('users and client keys', () => {
     const password = 'e2e-password-12345'
 
     const createUserResponse = await page.request.post('/admin/users', {
-      headers: csrfHeaders(),
-      data: {
-        username,
-        email,
-        password,
-        role: 'user',
-        status: 'active',
-      },
+      headers: await approvedChangeHeaders(page, {
+        action: 'identity.permission',
+        target: `user:new:${username}`,
+        payload: { username, email, role: 'user', status: 'active' },
+      }),
+      data: { username, email, password, role: 'user', status: 'active' },
     })
     expect(createUserResponse.ok()).toBeTruthy()
     const user = await createUserResponse.json() as { id: string }
@@ -55,6 +53,12 @@ test.describe('users and client keys', () => {
     await expect(dialog).toBeVisible()
     await dialog.getByLabel('邮箱').fill(updatedEmail)
     await dialog.getByLabel('新密码').fill('e2e-password-updated-12345')
+    const updateApproval = await approvedChangeHeaders(page, {
+      action: 'identity.permission',
+      target: `user:${user.id}`,
+      payload: { role: 'user', status: 'active' },
+    })
+    await page.evaluate((changeId) => window.sessionStorage.setItem('modelgate_change_request_id', changeId), updateApproval['X-ModelPort-Change-Request-Id'])
     await dialog.getByRole('button', { name: '保存更改' }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('row').filter({ hasText: updatedEmail })).toBeVisible()
@@ -80,15 +84,14 @@ test.describe('users and client keys', () => {
   test('new client key reveal provides one-time ready-to-copy Anthropic settings', async ({ page }) => {
     const suffix = Date.now()
     const username = `e2e_reveal_${suffix}`
+    const email = `${username}@modelport.local`
     const createUserResponse = await page.request.post('/admin/users', {
-      headers: csrfHeaders(),
-      data: {
-        username,
-        email: `${username}@modelport.local`,
-        password: 'e2e-password-12345',
-        role: 'user',
-        status: 'active',
-      },
+      headers: await approvedChangeHeaders(page, {
+        action: 'identity.permission',
+        target: `user:new:${username}`,
+        payload: { username, email, role: 'user', status: 'active' },
+      }),
+      data: { username, email, password: 'e2e-password-12345', role: 'user', status: 'active' },
     })
     expect(createUserResponse.ok()).toBeTruthy()
 

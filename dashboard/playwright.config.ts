@@ -14,6 +14,7 @@ for (const proxyVariable of [
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:33002'
 const webServerURL = new URL(baseURL)
 const webServerPort = webServerURL.port || (webServerURL.protocol === 'https:' ? '443' : '80')
+const chromiumExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
 
 export default defineConfig({
   testDir: './e2e',
@@ -28,6 +29,7 @@ export default defineConfig({
     baseURL,
     launchOptions: {
       args: ['--no-proxy-server'],
+      executablePath: chromiumExecutable,
     },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
