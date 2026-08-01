@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeMap, VecDeque},
-    env,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -1068,14 +1067,14 @@ fn retry_after_seconds(service_time_ms: u64) -> u64 {
 }
 
 fn env_usize(name: &str, default: usize) -> usize {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(default)
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(default)

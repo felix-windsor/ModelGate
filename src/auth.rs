@@ -2,7 +2,6 @@
 use std::path::PathBuf;
 use std::{
     collections::{BTreeMap, HashMap},
-    env,
     sync::{
         Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -795,7 +794,7 @@ impl AuthStore {
             return Ok(());
         }
 
-        let password = env::var("MODELPORT_ADMIN_PASSWORD")
+        let password = crate::env_compat::var("MODELPORT_ADMIN_PASSWORD")
             .ok()
             .or_else(|| config.auth_token.clone())
             .ok_or_else(|| {
@@ -807,19 +806,20 @@ impl AuthStore {
         validate_bootstrap_password(&password)?;
 
         let username = normalize_username(
-            &env::var("MODELPORT_ADMIN_USERNAME").unwrap_or_else(|_| "admin".to_owned()),
+            &crate::env_compat::var("MODELPORT_ADMIN_USERNAME")
+                .unwrap_or_else(|_| "admin".to_owned()),
         )?;
         let email = validate_email(
-            &env::var("MODELPORT_ADMIN_EMAIL")
+            &crate::env_compat::var("MODELPORT_ADMIN_EMAIL")
                 .unwrap_or_else(|_| "admin@modelport.local".to_owned()),
         )?;
         let primary = new_bootstrap_admin(username, email, &password)?;
         inner.users.insert(primary.id.clone(), primary);
 
         let backup_values = (
-            env::var("MODELPORT_BACKUP_ADMIN_USERNAME").ok(),
-            env::var("MODELPORT_BACKUP_ADMIN_EMAIL").ok(),
-            env::var("MODELPORT_BACKUP_ADMIN_PASSWORD").ok(),
+            crate::env_compat::var("MODELPORT_BACKUP_ADMIN_USERNAME").ok(),
+            crate::env_compat::var("MODELPORT_BACKUP_ADMIN_EMAIL").ok(),
+            crate::env_compat::var("MODELPORT_BACKUP_ADMIN_PASSWORD").ok(),
         );
         let backup_configured =
             backup_values.0.is_some() || backup_values.1.is_some() || backup_values.2.is_some();
@@ -1200,7 +1200,7 @@ fn hash_session_token(token: &str) -> String {
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(default)

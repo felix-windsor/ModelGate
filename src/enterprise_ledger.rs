@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    env,
     net::IpAddr,
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -4864,7 +4863,7 @@ fn validate_lease_durations(
 }
 
 fn env_seconds(name: &str, default: u64, minimum: u64) -> Result<Duration, AppError> {
-    let seconds = match env::var(name) {
+    let seconds = match crate::env_compat::var(name) {
         Ok(value) => value.trim().parse::<u64>().map_err(|_| {
             AppError::Config(format!("{name} must be an integer number of seconds"))
         })?,
@@ -4957,7 +4956,7 @@ mod tests {
 
     #[tokio::test]
     async fn postgres_critical_paths_use_database_transactions_and_aggregation() {
-        let Ok(database_url) = std::env::var("MODELPORT_TEST_DATABASE_URL") else {
+        let Ok(database_url) = crate::env_compat::var("MODELPORT_TEST_DATABASE_URL") else {
             return;
         };
         let ledger = EnterpriseLedger::postgres_for_tests(&database_url)

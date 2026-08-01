@@ -21,8 +21,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (options.body != null && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
-  if (!['GET', 'HEAD'].includes(method) && !headers.has('X-ModelPort-CSRF')) {
-    headers.set('X-ModelPort-CSRF', '1')
+  if (!['GET', 'HEAD'].includes(method) && !headers.has('X-ModelGate-CSRF')) {
+    headers.set('X-ModelGate-CSRF', '1')
   }
   if (!['GET', 'HEAD'].includes(method) && !headers.has('X-ModelPort-Change-Request-Id')) {
     const approvedChange = typeof window === 'undefined'

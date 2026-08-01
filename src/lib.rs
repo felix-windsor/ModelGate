@@ -9,6 +9,7 @@ mod database;
 mod deployment;
 mod domain;
 mod enterprise_ledger;
+mod env_compat;
 mod error;
 mod exchange;
 mod fidelity;

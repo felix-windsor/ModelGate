@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeSet, HashMap},
-    env, fmt, fs,
+    fmt, fs,
     net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::{Arc, RwLock},
@@ -2071,12 +2071,17 @@ fn validate_openai_legacy_env_fallbacks(issues: &mut Vec<ConfigIssue>) {
 }
 
 pub(crate) fn env_value(name: &str) -> Option<String> {
-    let process_value = env::var(name).ok();
-    if process_value.is_some() {
-        return process_value;
-    }
     let mut file_values = env_file_values();
-    select_env_value(process_value, file_values.remove(name))
+    if let Some(preferred_name) = crate::env_compat::preferred_name(name) {
+        let preferred_value = select_env_value(
+            crate::env_compat::var(&preferred_name).ok(),
+            file_values.remove(&preferred_name),
+        );
+        if preferred_value.is_some() {
+            return preferred_value;
+        }
+    }
+    select_env_value(crate::env_compat::var(name).ok(), file_values.remove(name))
 }
 
 fn select_env_value(process_value: Option<String>, file_value: Option<String>) -> Option<String> {
@@ -2238,11 +2243,11 @@ fn env_file_values() -> HashMap<String, String> {
 }
 
 fn env_file_path() -> Option<PathBuf> {
-    if let Some(path) = env::var_os("MODELPORT_ENV_FILE") {
+    if let Some(path) = crate::env_compat::var_os("MODELPORT_ENV_FILE") {
         return Some(PathBuf::from(path));
     }
 
-    let path = env::current_dir().ok()?.join(".env");
+    let path = std::env::current_dir().ok()?.join(".env");
     path.exists().then_some(path)
 }
 
@@ -2326,7 +2331,7 @@ fn config_path() -> PathBuf {
         return PathBuf::from(path);
     }
 
-    let home = env::var_os("HOME").unwrap_or_else(|| ".".into());
+    let home = crate::env_compat::var_os("HOME").unwrap_or_else(|| ".".into());
     PathBuf::from(home).join(".config/modelport/config.toml")
 }
 

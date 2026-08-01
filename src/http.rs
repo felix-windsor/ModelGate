@@ -1,5 +1,4 @@
 use std::{
-    env,
     pin::Pin,
     time::{Duration, Instant},
 };
@@ -69,7 +68,7 @@ impl HttpTransport {
             "MODELPORT_HTTP_SSE_MAX_STREAM_BYTES",
             DEFAULT_MAX_SSE_STREAM_BYTES,
         );
-        let user_agent = env::var("MODELPORT_HTTP_USER_AGENT")
+        let user_agent = crate::env_compat::var("MODELPORT_HTTP_USER_AGENT")
             .unwrap_or_else(|_| format!("model-port/{}", env!("CARGO_PKG_VERSION")));
 
         let client = Client::builder()
@@ -660,14 +659,14 @@ fn redact_after_marker(value: &str, marker: &str) -> String {
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(default)
 }
 
 fn env_usize(name: &str, default: usize) -> usize {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(default)

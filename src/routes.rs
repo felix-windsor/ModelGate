@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    env,
     net::{IpAddr, SocketAddr},
     sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -81,7 +80,8 @@ const CHANGE_REQUEST_ID: HeaderName = HeaderName::from_static("x-modelport-chang
 const ORGANIZATION_ID: HeaderName = HeaderName::from_static("x-modelport-organization-id");
 const PROJECT_ID: HeaderName = HeaderName::from_static("x-modelport-project-id");
 const ENVIRONMENT_ID: HeaderName = HeaderName::from_static("x-modelport-environment-id");
-const CSRF_HEADER: HeaderName = HeaderName::from_static("x-modelport-csrf");
+const CSRF_HEADER: HeaderName = HeaderName::from_static("x-modelgate-csrf");
+const LEGACY_CSRF_HEADER: HeaderName = HeaderName::from_static("x-modelport-csrf");
 const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
 const X_FRAME_OPTIONS: HeaderName = HeaderName::from_static("x-frame-options");
 const REFERRER_POLICY: HeaderName = HeaderName::from_static("referrer-policy");
@@ -156,7 +156,7 @@ enum IpRule {
 
 impl TrustedProxyConfig {
     pub fn from_env() -> Result<Self, AppError> {
-        let value = env::var("MODELPORT_TRUSTED_PROXIES").ok();
+        let value = crate::env_compat::var("MODELPORT_TRUSTED_PROXIES").ok();
         Self::from_value(value.as_deref())
     }
 
@@ -197,7 +197,7 @@ impl TrustedProxyConfig {
 }
 
 pub(crate) fn validate_allowed_origins_from_env() -> Result<(), AppError> {
-    let value = env::var("MODELPORT_ALLOWED_ORIGINS").ok();
+    let value = crate::env_compat::var("MODELPORT_ALLOWED_ORIGINS").ok();
     validate_allowed_origins(value.as_deref())
 }
 
@@ -940,16 +940,21 @@ fn require_console_write_protection(headers: &HeaderMap) -> Result<(), AppError>
     if env_flag("MODELPORT_DISABLE_CSRF") {
         return Ok(());
     }
-    let csrf_ok = headers
-        .get(&CSRF_HEADER)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| matches!(value, "1" | "true" | "TRUE"));
+    let csrf_ok = csrf_header_present(headers);
     if !csrf_ok {
         return Err(AppError::Forbidden(
             "CSRF protection header is required for console write requests".to_owned(),
         ));
     }
     validate_admin_request_origin(headers)
+}
+
+fn csrf_header_present(headers: &HeaderMap) -> bool {
+    headers
+        .get(&CSRF_HEADER)
+        .or_else(|| headers.get(&LEGACY_CSRF_HEADER))
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| matches!(value, "1" | "true" | "TRUE"))
 }
 
 fn validate_admin_request_origin(headers: &HeaderMap) -> Result<(), AppError> {
@@ -967,7 +972,7 @@ fn validate_admin_request_origin(headers: &HeaderMap) -> Result<(), AppError> {
     };
     let request_host = headers.get("host").and_then(|value| value.to_str().ok());
     let same_origin = request_host.is_some_and(|host| console_host_matches(host, origin_host));
-    let allowed_origin = env::var("MODELPORT_ALLOWED_ORIGINS")
+    let allowed_origin = crate::env_compat::var("MODELPORT_ALLOWED_ORIGINS")
         .ok()
         .is_some_and(|value| {
             value
@@ -2022,7 +2027,7 @@ fn apply_provider_credentials(
             continue;
         }
         provider.api_key_env = Some(record.api_key_env.clone());
-        provider.api_key = env::var(&record.api_key_env).ok();
+        provider.api_key = crate::env_compat::var(&record.api_key_env).ok();
         if let Some(base_url) = &record.base_url {
             provider.base_url = base_url.clone();
         }
@@ -2038,7 +2043,7 @@ fn provider_record_to_config(record: &ProviderOverrideRecord) -> Result<Provider
         api_key: record
             .api_key_env
             .as_deref()
-            .and_then(|name| env::var(name).ok()),
+            .and_then(|name| crate::env_compat::var(name).ok()),
         api_key_required: record.api_key_required,
         default_model: record.default_model.clone(),
         models: record.models.clone(),
@@ -2262,28 +2267,28 @@ fn now_millis_string() -> String {
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(default)
 }
 
 fn env_u32(name: &str, default: u32) -> u32 {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(default)
 }
 
 fn env_usize(name: &str, default: usize) -> usize {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(default)
 }
 
 fn env_flag(name: &str) -> bool {
-    env::var(name)
+    crate::env_compat::var(name)
         .map(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
         .unwrap_or(false)
 }
@@ -2292,6 +2297,7 @@ fn env_flag(name: &str) -> bool {
 mod tests {
     use std::{
         collections::HashMap,
+        env,
         sync::{
             Arc, Mutex,
             atomic::{AtomicUsize, Ordering},
@@ -2323,6 +2329,21 @@ mod tests {
     };
 
     const CLIENT_TOKEN: &str = "client-token";
+
+    #[test]
+    fn console_writes_accept_modelgate_and_legacy_csrf_headers() {
+        let mut preferred = HeaderMap::new();
+        preferred.insert(CSRF_HEADER, HeaderValue::from_static("1"));
+        assert!(csrf_header_present(&preferred));
+
+        let mut legacy = HeaderMap::new();
+        legacy.insert(LEGACY_CSRF_HEADER, HeaderValue::from_static("true"));
+        assert!(csrf_header_present(&legacy));
+
+        let mut invalid = HeaderMap::new();
+        invalid.insert(CSRF_HEADER, HeaderValue::from_static("0"));
+        assert!(!csrf_header_present(&invalid));
+    }
 
     #[tokio::test]
     async fn public_auth_methods_report_disabled_oidc_without_cache() {

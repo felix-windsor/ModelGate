@@ -1,4 +1,4 @@
-use std::{env, str::FromStr, time::Duration};
+use std::{str::FromStr, time::Duration};
 
 use sqlx::{
     PgPool,
@@ -206,7 +206,7 @@ pub(crate) fn redact_database_url(url: &str) -> String {
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
-    env::var(name)
+    crate::env_compat::var(name)
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())

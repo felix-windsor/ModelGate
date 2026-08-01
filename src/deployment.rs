@@ -14,11 +14,12 @@ pub(crate) fn validate_environment() -> Result<(), AppError> {
     validate_finalization_drain_timeout()?;
     if database::enterprise_mode_enabled()? {
         validate_enterprise_security(EnterpriseSecurityValues {
-            cookie_secure: std::env::var("MODELPORT_ADMIN_COOKIE_SECURE").ok(),
-            require_control_api_keys: std::env::var("MODELPORT_REQUIRE_CONTROL_API_KEYS").ok(),
-            disable_csrf: std::env::var("MODELPORT_DISABLE_CSRF").ok(),
-            allowed_origins: std::env::var("MODELPORT_ALLOWED_ORIGINS").ok(),
-            trusted_proxies: std::env::var("MODELPORT_TRUSTED_PROXIES").ok(),
+            cookie_secure: crate::env_compat::var("MODELPORT_ADMIN_COOKIE_SECURE").ok(),
+            require_control_api_keys: crate::env_compat::var("MODELPORT_REQUIRE_CONTROL_API_KEYS")
+                .ok(),
+            disable_csrf: crate::env_compat::var("MODELPORT_DISABLE_CSRF").ok(),
+            allowed_origins: crate::env_compat::var("MODELPORT_ALLOWED_ORIGINS").ok(),
+            trusted_proxies: crate::env_compat::var("MODELPORT_TRUSTED_PROXIES").ok(),
         })?;
     }
     Ok(())
@@ -81,7 +82,7 @@ fn validate_enterprise_security(values: EnterpriseSecurityValues) -> Result<(), 
 }
 
 fn validate_finalization_drain_timeout() -> Result<(), AppError> {
-    let Some(value) = std::env::var("MODELPORT_FINALIZATION_DRAIN_TIMEOUT_SECONDS")
+    let Some(value) = crate::env_compat::var("MODELPORT_FINALIZATION_DRAIN_TIMEOUT_SECONDS")
         .ok()
         .filter(|value| !value.trim().is_empty())
     else {

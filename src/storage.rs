@@ -611,7 +611,7 @@ mod tests {
 
     #[tokio::test]
     async fn postgres_state_cas_allows_exactly_one_concurrent_writer() {
-        let Ok(database_url) = std::env::var("MODELPORT_TEST_DATABASE_URL") else {
+        let Ok(database_url) = crate::env_compat::var("MODELPORT_TEST_DATABASE_URL") else {
             return;
         };
         let pool = connect_pool(&database_url, Some(4))
@@ -659,7 +659,7 @@ mod tests {
 
     #[tokio::test]
     async fn postgres_state_batch_cas_is_atomic() {
-        let Ok(database_url) = std::env::var("MODELPORT_TEST_DATABASE_URL") else {
+        let Ok(database_url) = crate::env_compat::var("MODELPORT_TEST_DATABASE_URL") else {
             return;
         };
         let pool = connect_pool(&database_url, Some(2))

@@ -2,7 +2,6 @@
 use std::path::PathBuf;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    env,
     sync::{
         Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -1812,7 +1811,7 @@ impl ControlStore {
                     .find(|credential| credential.status != "disabled")
             });
         Some(selected.is_some_and(|credential| {
-            env::var(&credential.api_key_env)
+            crate::env_compat::var(&credential.api_key_env)
                 .ok()
                 .is_some_and(|value| !value.trim().is_empty())
         }))
@@ -1860,7 +1859,7 @@ impl ControlStore {
             return Ok(None);
         };
         provider.api_key_env = Some(record.api_key_env.clone());
-        provider.api_key = env::var(&record.api_key_env)
+        provider.api_key = crate::env_compat::var(&record.api_key_env)
             .ok()
             .filter(|value| !value.trim().is_empty());
         if let Some(base_url) = record.base_url.clone() {
@@ -2812,7 +2811,7 @@ fn provider_credential_is_usable(
     now: u64,
 ) -> bool {
     credential.status != "disabled"
-        && env::var(&credential.api_key_env)
+        && crate::env_compat::var(&credential.api_key_env)
             .ok()
             .is_some_and(|value| !value.trim().is_empty())
         && health
@@ -3075,7 +3074,7 @@ fn client_token(headers: &HeaderMap) -> Option<&str> {
 }
 
 fn env_flag(name: &str) -> bool {
-    env::var(name)
+    crate::env_compat::var(name)
         .map(|value| {
             matches!(
                 value.as_str(),

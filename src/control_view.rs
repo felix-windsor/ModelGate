@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, env};
+use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
@@ -254,7 +254,7 @@ fn provider_credential_row_with_health<R: ProviderCredentialViewRecord>(
         "baseUrl": record.base_url(),
         "status": record.status(),
         "active": active,
-        "hasApiKey": env::var(record.api_key_env()).ok().is_some_and(|value| !value.trim().is_empty()),
+        "hasApiKey": crate::env_compat::var(record.api_key_env()).ok().is_some_and(|value| !value.trim().is_empty()),
         "health": health.cloned(),
         "createdAt": record.created_at_ms().to_string(),
         "updatedAt": record.updated_at_ms().to_string(),
