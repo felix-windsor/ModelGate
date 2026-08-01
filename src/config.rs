@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeSet, HashMap},
-    env, fmt, fs,
+    fmt, fs,
     net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::{Arc, RwLock},
@@ -10,7 +10,7 @@ use axum::http::HeaderMap;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
-use crate::error::AppError;
+use crate::{error::AppError, pricing::ModelPricing};
 
 const DEFAULT_MAX_REQUEST_BODY_BYTES: usize = 32 * 1024 * 1024;
 const DEFAULT_MAX_CONCURRENT_REQUESTS: usize = 64;
@@ -25,6 +25,7 @@ pub struct AppConfig {
     pub provider_order: Vec<String>,
     pub providers: HashMap<String, ProviderConfig>,
     pub aliases: HashMap<String, String>,
+    pub smart_routing: SmartRoutingConfig,
 }
 
 pub struct RuntimeConfig {
@@ -49,16 +50,331 @@ pub struct ProviderConfig {
     pub buffer_stream_text: bool,
     pub fidelity_mode: FidelityMode,
     pub tool_use: ToolUseConfig,
+    pub reasoning: ReasoningConfig,
+    pub sampling: SamplingConfig,
+    pub token_counting: TokenCountingConfig,
+    pub pricing: Option<ModelPricing>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProviderProtocol {
     Anthropic,
     OpenaiCompat,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SmartRoutingMode {
+    #[default]
+    Off,
+    Shadow,
+    Active,
+}
+
+impl SmartRoutingMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Shadow => "shadow",
+            Self::Active => "active",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingProfile {
+    Quality,
+    #[default]
+    Balanced,
+    Economy,
+    Latency,
+}
+
+impl RoutingProfile {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Quality => "quality",
+            Self::Balanced => "balanced",
+            Self::Economy => "economy",
+            Self::Latency => "latency",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "quality" => Some(Self::Quality),
+            "balanced" => Some(Self::Balanced),
+            "economy" => Some(Self::Economy),
+            "latency" => Some(Self::Latency),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SmartRoutingConfig {
+    #[serde(default)]
+    pub mode: SmartRoutingMode,
+    #[serde(default)]
+    pub default_profile: RoutingProfile,
+    #[serde(default = "default_routing_policy_version")]
+    pub policy_version: String,
+    #[serde(default = "default_routing_activation_percent")]
+    pub activation_percent: u8,
+    #[serde(default)]
+    pub groups: HashMap<String, RouteGroupConfig>,
+}
+
+impl Default for SmartRoutingConfig {
+    fn default() -> Self {
+        Self {
+            mode: SmartRoutingMode::Off,
+            default_profile: RoutingProfile::Balanced,
+            policy_version: default_routing_policy_version(),
+            activation_percent: default_routing_activation_percent(),
+            groups: HashMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RouteGroupConfig {
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub default_profile: Option<RoutingProfile>,
+    #[serde(default)]
+    pub candidates: Vec<RouteCandidateConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct RouteCandidateConfig {
+    pub provider: String,
+    pub model: String,
+    #[serde(default = "default_route_quality")]
+    pub quality: f64,
+    #[serde(default = "default_route_latency_ms")]
+    pub latency_hint_ms: u64,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_routing_policy_version() -> String {
+    "builtin-v1".to_owned()
+}
+
+fn default_route_quality() -> f64 {
+    0.8
+}
+
+fn default_route_latency_ms() -> u64 {
+    1_000
+}
+
+fn default_routing_activation_percent() -> u8 {
+    0
+}
+
+fn apply_smart_routing_env_override(config: &mut SmartRoutingConfig) -> Result<(), AppError> {
+    if let Some(value) = env_value("MODELPORT_SMART_ROUTING_MODE") {
+        config.mode = match value.trim().to_ascii_lowercase().as_str() {
+            "off" => SmartRoutingMode::Off,
+            "shadow" => SmartRoutingMode::Shadow,
+            "active" => SmartRoutingMode::Active,
+            _ => {
+                return Err(AppError::Config(
+                    "MODELPORT_SMART_ROUTING_MODE must be off, shadow, or active".to_owned(),
+                ));
+            }
+        };
+    }
+    if let Some(value) = env_value("MODELPORT_SMART_ROUTING_PROFILE") {
+        config.default_profile = match value.trim().to_ascii_lowercase().as_str() {
+            "quality" => RoutingProfile::Quality,
+            "balanced" => RoutingProfile::Balanced,
+            "economy" => RoutingProfile::Economy,
+            "latency" => RoutingProfile::Latency,
+            _ => {
+                return Err(AppError::Config(
+                    "MODELPORT_SMART_ROUTING_PROFILE must be quality, balanced, economy, or latency"
+                        .to_owned(),
+                ));
+            }
+        };
+    }
+    if let Some(value) = env_value("MODELPORT_SMART_ROUTING_ACTIVATION_PERCENT") {
+        config.activation_percent = value.parse::<u8>().map_err(|_| {
+            AppError::Config(
+                "MODELPORT_SMART_ROUTING_ACTIVATION_PERCENT must be an integer from 0 to 100"
+                    .to_owned(),
+            )
+        })?;
+        if config.activation_percent > 100 {
+            return Err(AppError::Config(
+                "MODELPORT_SMART_ROUTING_ACTIVATION_PERCENT must be from 0 to 100".to_owned(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_smart_routing(config: &AppConfig, issues: &mut Vec<ConfigIssue>) {
+    let routing = &config.smart_routing;
+    if routing.groups.len() > 128 {
+        issues.push(ConfigIssue::error(
+            "smart routing supports at most 128 routing groups",
+        ));
+    }
+    if routing.policy_version.trim().is_empty()
+        || routing.policy_version.len() > 64
+        || routing.policy_version.chars().any(char::is_control)
+    {
+        issues.push(ConfigIssue::error(
+            "routing.policy_version must contain 1-64 non-control bytes",
+        ));
+    }
+    if routing.mode != SmartRoutingMode::Off && routing.groups.is_empty() {
+        issues.push(ConfigIssue::error(
+            "smart routing shadow/active mode requires at least one routing group",
+        ));
+    }
+    if routing.activation_percent > 100 {
+        issues.push(ConfigIssue::error(
+            "routing.activation_percent must be from 0 to 100",
+        ));
+    }
+    if routing.mode == SmartRoutingMode::Active && routing.activation_percent == 0 {
+        issues.push(ConfigIssue::warning(
+            "smart routing active mode has activation_percent=0; requests remain on the configured baseline order",
+        ));
+    }
+    let mut aliases = BTreeSet::new();
+    let mut total_aliases = 0usize;
+    let mut total_candidates = 0usize;
+    for (group_id, group) in &routing.groups {
+        if group_id.trim().is_empty()
+            || group_id.len() > 80
+            || group_id.chars().any(char::is_control)
+        {
+            issues.push(ConfigIssue::error(
+                "routing group IDs must contain 1-80 non-control bytes",
+            ));
+        }
+        if group.aliases.is_empty() {
+            issues.push(ConfigIssue::error(format!(
+                "routing group `{group_id}` requires at least one alias"
+            )));
+        }
+        if group.aliases.len() > 64 {
+            issues.push(ConfigIssue::error(format!(
+                "routing group `{group_id}` supports at most 64 aliases"
+            )));
+        }
+        total_aliases = total_aliases.saturating_add(group.aliases.len());
+        for alias in &group.aliases {
+            if alias.trim().is_empty()
+                || alias.len() > 160
+                || alias.contains(':')
+                || alias.chars().any(char::is_control)
+            {
+                issues.push(ConfigIssue::error(format!(
+                    "routing group `{group_id}` contains an invalid alias"
+                )));
+            } else if !aliases.insert(alias.clone()) {
+                issues.push(ConfigIssue::error(format!(
+                    "smart routing alias `{alias}` is assigned more than once"
+                )));
+            } else if config.aliases.contains_key(alias) {
+                issues.push(ConfigIssue::error(format!(
+                    "smart routing alias `{alias}` conflicts with a static model alias"
+                )));
+            } else if config
+                .providers
+                .values()
+                .any(|provider| provider.models.iter().any(|model| model == alias))
+            {
+                issues.push(ConfigIssue::error(format!(
+                    "smart routing alias `{alias}` conflicts with a configured Provider model"
+                )));
+            }
+        }
+
+        let mut candidates = BTreeSet::new();
+        let mut enabled_candidates = 0usize;
+        total_candidates = total_candidates.saturating_add(group.candidates.len());
+        if group.candidates.len() > 256 {
+            issues.push(ConfigIssue::error(format!(
+                "routing group `{group_id}` supports at most 256 candidates"
+            )));
+        }
+        for candidate in &group.candidates {
+            if !candidates.insert((candidate.provider.clone(), candidate.model.clone())) {
+                issues.push(ConfigIssue::error(format!(
+                    "routing group `{group_id}` repeats candidate `{}:{}`",
+                    candidate.provider, candidate.model
+                )));
+            }
+            let Some(provider) = config.providers.get(&candidate.provider) else {
+                issues.push(ConfigIssue::error(format!(
+                    "routing group `{group_id}` references missing provider `{}`",
+                    candidate.provider
+                )));
+                continue;
+            };
+            if candidate.model.trim().is_empty() || candidate.model.len() > 240 {
+                issues.push(ConfigIssue::error(format!(
+                    "routing group `{group_id}` contains an invalid model"
+                )));
+            } else if !provider
+                .models
+                .iter()
+                .any(|model| model == &candidate.model)
+                && !provider
+                    .model_prefixes
+                    .iter()
+                    .any(|prefix| candidate.model.starts_with(prefix))
+                && !provider.passthrough_unknown_models
+            {
+                issues.push(ConfigIssue::error(format!(
+                    "routing candidate `{}:{}` is not accepted by its provider",
+                    candidate.provider, candidate.model
+                )));
+            }
+            if !candidate.quality.is_finite() || !(0.0..=1.0).contains(&candidate.quality) {
+                issues.push(ConfigIssue::error(format!(
+                    "routing candidate `{}:{}` quality must be between 0 and 1",
+                    candidate.provider, candidate.model
+                )));
+            }
+            if !(1..=600_000).contains(&candidate.latency_hint_ms) {
+                issues.push(ConfigIssue::error(format!(
+                    "routing candidate `{}:{}` latency_hint_ms must be between 1 and 600000",
+                    candidate.provider, candidate.model
+                )));
+            }
+            enabled_candidates += usize::from(candidate.enabled);
+        }
+        if enabled_candidates == 0 {
+            issues.push(ConfigIssue::error(format!(
+                "routing group `{group_id}` requires at least one enabled candidate"
+            )));
+        }
+    }
+    if total_aliases > 1_024 {
+        issues.push(ConfigIssue::error(
+            "smart routing supports at most 1024 aliases in total",
+        ));
+    }
+    if total_candidates > 1_024 {
+        issues.push(ConfigIssue::error(
+            "smart routing supports at most 1024 candidates in total",
+        ));
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum MaxTokensField {
     MaxCompletionTokens,
@@ -66,12 +382,86 @@ pub enum MaxTokensField {
     Both,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum FidelityMode {
     Strict,
     BestEffort,
     Stability,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningMode {
+    #[default]
+    None,
+    LlamaCpp,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ReasoningConfig {
+    #[serde(default)]
+    pub mode: ReasoningMode,
+    /// Provider policy used when the client protocol has no portable thinking
+    /// control (notably OpenAI Chat Completions). `None` preserves the
+    /// runtime's native default; an explicit boolean is rendered through the
+    /// configured Provider extension.
+    pub default_enabled: Option<bool>,
+    /// Optional logical-model overrides. These let aliases such as `fast`,
+    /// `code`, and `deep` share one runtime while carrying different default
+    /// thinking policies. An explicit client control still wins.
+    #[serde(default)]
+    pub model_enabled: HashMap<String, bool>,
+    pub default_budget_tokens: Option<u64>,
+    #[serde(default)]
+    pub model_budget_tokens: HashMap<String, u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SamplingMode {
+    #[default]
+    None,
+    LlamaCpp,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct SamplingProfile {
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub top_k: Option<u64>,
+    pub min_p: Option<f64>,
+    pub presence_penalty: Option<f64>,
+    pub repeat_penalty: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct SamplingConfig {
+    #[serde(default)]
+    pub mode: SamplingMode,
+    #[serde(default)]
+    pub profiles: HashMap<String, SamplingProfile>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenCountingMode {
+    #[default]
+    None,
+    Anthropic,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct TokenCountingConfig {
+    #[serde(default)]
+    pub mode: TokenCountingMode,
+    pub context_tokens: Option<u64>,
+    pub recommended_reasoning_input_tokens: Option<u64>,
+    #[serde(default)]
+    pub model_recommended_input_tokens: HashMap<String, u64>,
+    pub max_output_tokens: Option<u64>,
+    #[serde(default)]
+    pub model_max_output_tokens: HashMap<String, u64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -82,6 +472,14 @@ pub enum ToolArgumentMode {
     Delta,
     Cumulative,
     BestEffort,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolResponseValidation {
+    #[default]
+    BestEffort,
+    Strict,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -95,6 +493,13 @@ pub struct ToolUseConfig {
     pub parallel_tool_calls: bool,
     #[serde(default, alias = "streaming_arguments")]
     pub streaming_arguments: ToolArgumentMode,
+    #[serde(default, alias = "response_validation")]
+    pub response_validation: ToolResponseValidation,
+    /// Retry one non-stream OpenAI-compatible request when strict schema
+    /// validation rejects an upstream tool call. Disabled by default because
+    /// this creates a second billable provider attempt.
+    #[serde(default, alias = "repair_invalid_arguments")]
+    pub repair_invalid_arguments: bool,
 }
 
 impl Default for ToolUseConfig {
@@ -104,6 +509,8 @@ impl Default for ToolUseConfig {
             tool_choice: true,
             parallel_tool_calls: true,
             streaming_arguments: ToolArgumentMode::Delta,
+            response_validation: ToolResponseValidation::BestEffort,
+            repair_invalid_arguments: false,
         }
     }
 }
@@ -135,6 +542,11 @@ impl fmt::Debug for AppConfig {
             .field("auth_enabled", &self.auth_token.is_some())
             .field("default_provider", &self.default_provider)
             .field("provider_order", &self.provider_order)
+            .field("smart_routing_mode", &self.smart_routing.mode)
+            .field(
+                "smart_routing_groups",
+                &self.smart_routing.groups.keys().collect::<Vec<_>>(),
+            )
             .field("providers", &self.providers)
             .field("aliases", &self.aliases)
             .finish()
@@ -163,6 +575,10 @@ impl fmt::Debug for ProviderConfig {
             .field("buffer_stream_text", &self.buffer_stream_text)
             .field("fidelity_mode", &self.fidelity_mode)
             .field("tool_use", &self.tool_use)
+            .field("reasoning", &self.reasoning)
+            .field("sampling", &self.sampling)
+            .field("token_counting", &self.token_counting)
+            .field("pricing", &self.pricing)
             .finish()
     }
 }
@@ -214,6 +630,7 @@ struct FileConfig {
     provider_order: Option<Vec<String>>,
     providers: Option<HashMap<String, ProviderSection>>,
     aliases: Option<HashMap<String, String>>,
+    routing: Option<SmartRoutingConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -246,6 +663,10 @@ struct ProviderSection {
     buffer_stream_text: Option<bool>,
     fidelity_mode: Option<FidelityMode>,
     tool_use: Option<ToolUseConfig>,
+    reasoning: Option<ReasoningConfig>,
+    sampling: Option<SamplingConfig>,
+    token_counting: Option<TokenCountingConfig>,
+    pricing: Option<ModelPricing>,
 }
 
 struct ProviderSpec {
@@ -267,6 +688,13 @@ struct ProviderSpec {
     max_tokens_field: MaxTokensField,
     deduplicate_stream_text: bool,
 }
+
+const OPENAI_LEGACY_ENV_MIGRATIONS: &[(&str, &str)] = &[
+    ("MODELPORT_OPENAI_BASE_URL", "OPENAI_BASE_URL"),
+    ("MODELPORT_OPENAI_API_KEY", "OPENAI_API_KEY"),
+    ("MODELPORT_OPENAI_MODEL", "OPENAI_MODEL"),
+    ("MODELPORT_OPENAI_MODELS", "OPENAI_MODELS"),
+];
 
 impl AppConfig {
     pub fn load() -> Result<Self, AppError> {
@@ -329,6 +757,22 @@ impl AppConfig {
             }
         }
 
+        if self.smart_routing.mode != SmartRoutingMode::Off {
+            let mut routing_aliases = self
+                .smart_routing
+                .groups
+                .values()
+                .flat_map(|group| group.aliases.iter())
+                .cloned()
+                .collect::<Vec<_>>();
+            routing_aliases.sort();
+            for alias in routing_aliases {
+                if seen.insert(alias.clone()) {
+                    models.push((alias, "ModelGate Smart Router".to_owned()));
+                }
+            }
+        }
+
         models
     }
 
@@ -337,11 +781,11 @@ impl AppConfig {
 
         if self.auth_token.is_none() {
             issues.push(ConfigIssue::warning(
-                "client authentication is disabled; only use MODELGATE_ALLOW_NO_AUTH=1 in isolated local testing",
+                "client authentication is disabled; only use MODELPORT_ALLOW_NO_AUTH=1 in isolated local testing",
             ));
         } else if self.auth_token.as_deref().is_some_and(is_placeholder_value) {
             issues.push(ConfigIssue::error(
-                "MODELGATE_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is still a placeholder",
+                "MODELPORT_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is still a placeholder",
             ));
         } else if self
             .auth_token
@@ -355,18 +799,18 @@ impl AppConfig {
 
         if !self.bind_addr.ip().is_loopback() {
             issues.push(ConfigIssue::warning(format!(
-                "MODELGATE_BIND is {bind}; keep a reverse proxy or firewall in front when not binding loopback",
+                "MODELPORT_BIND is {bind}; keep a reverse proxy or firewall in front when not binding loopback",
                 bind = self.bind_addr
             )));
         }
         if self.max_request_body_bytes == 0 {
             issues.push(ConfigIssue::error(
-                "MODELGATE_MAX_REQUEST_BODY_BYTES must be greater than 0",
+                "MODELPORT_MAX_REQUEST_BODY_BYTES must be greater than 0",
             ));
         }
         if self.max_concurrent_requests == 0 {
             issues.push(ConfigIssue::error(
-                "MODELGATE_MAX_CONCURRENT_REQUESTS must be greater than 0",
+                "MODELPORT_MAX_CONCURRENT_REQUESTS must be greater than 0",
             ));
         }
         validate_runtime_guardrail_env(&mut issues);
@@ -380,6 +824,10 @@ impl AppConfig {
         if self.provider_order.is_empty() {
             issues.push(ConfigIssue::error(
                 "provider_order is empty; at least one provider must be routable",
+            ));
+        } else if self.provider_order.len() > 256 {
+            issues.push(ConfigIssue::error(
+                "provider_order supports at most 256 routable providers",
             ));
         }
 
@@ -407,6 +855,21 @@ impl AppConfig {
                 &mut seen_models,
                 &mut issues,
             );
+            validate_cpa_provider(id, provider, &mut issues);
+            if id == "openai"
+                && openai_base_url_targets_modelport_listener(&provider.base_url, self.bind_addr)
+            {
+                issues.push(ConfigIssue::error(format!(
+                    "provider `openai` base_url `{}` points back to this ModelGate listener; set server-side `MODELGATE_OPENAI_BASE_URL` to the upstream OpenAI API and reserve `OPENAI_BASE_URL` for client processes",
+                    provider.base_url
+                )));
+            }
+        }
+
+        if self.providers.get("openai").is_some_and(|provider| {
+            provider.api_key_env.as_deref() == Some("MODELPORT_OPENAI_API_KEY")
+        }) {
+            validate_openai_legacy_env_fallbacks(&mut issues);
         }
 
         for (alias, target) in &self.aliases {
@@ -426,8 +889,21 @@ impl AppConfig {
                 )));
             }
         }
+        validate_smart_routing(self, &mut issues);
 
         issues
+    }
+
+    pub(crate) fn smart_route_group(
+        &self,
+        requested_model: &str,
+    ) -> Option<(&str, &RouteGroupConfig)> {
+        let requested_model = requested_model.trim();
+        self.smart_routing
+            .groups
+            .iter()
+            .find(|(_, group)| group.aliases.iter().any(|alias| alias == requested_model))
+            .map(|(id, group)| (id.as_str(), group))
     }
 
     fn resolve_inner(
@@ -611,12 +1087,12 @@ impl AppConfig {
         let bind_addr = resolve_bind(server.bind)?;
         let max_request_body_bytes = resolve_usize_env(
             server.max_request_body_bytes,
-            "MODELGATE_MAX_REQUEST_BODY_BYTES",
+            "MODELPORT_MAX_REQUEST_BODY_BYTES",
             DEFAULT_MAX_REQUEST_BODY_BYTES,
         );
         let max_concurrent_requests = resolve_usize_env(
             server.max_concurrent_requests,
-            "MODELGATE_MAX_CONCURRENT_REQUESTS",
+            "MODELPORT_MAX_CONCURRENT_REQUESTS",
             DEFAULT_MAX_CONCURRENT_REQUESTS,
         );
         let auth_token = require_auth_token(
@@ -679,7 +1155,7 @@ impl AppConfig {
             if api_key_required
                 && api_key.is_none()
                 && configured_default_provider.as_deref() != Some(id.as_str())
-                && !env_flag("MODELGATE_INCLUDE_UNAVAILABLE_PROVIDERS")
+                && !env_flag("MODELPORT_INCLUDE_UNAVAILABLE_PROVIDERS")
             {
                 continue;
             }
@@ -714,6 +1190,10 @@ impl AppConfig {
                         default_fidelity_mode(&id, deduplicate_stream_text, buffer_stream_text)
                     }),
                     tool_use,
+                    reasoning: section.reasoning.unwrap_or_default(),
+                    sampling: section.sampling.unwrap_or_default(),
+                    token_counting: section.token_counting.unwrap_or_default(),
+                    pricing: section.pricing,
                 },
             );
         }
@@ -722,6 +1202,8 @@ impl AppConfig {
             .default_provider
             .or_else(|| provider_order.first().cloned())
             .ok_or_else(|| AppError::Config("at least one provider is required".to_owned()))?;
+        let mut smart_routing = file.routing.unwrap_or_default();
+        apply_smart_routing_env_override(&mut smart_routing)?;
 
         Ok(Self {
             bind_addr,
@@ -732,19 +1214,20 @@ impl AppConfig {
             provider_order,
             providers,
             aliases: file.aliases.unwrap_or_default(),
+            smart_routing,
         })
     }
 
     fn from_env_defaults() -> Result<Self, AppError> {
-        let bind_addr = resolve_bind(service_env_value("MODELGATE_BIND"))?;
+        let bind_addr = resolve_bind(service_env_value("MODELPORT_BIND"))?;
         let max_request_body_bytes = resolve_usize_env(
             None,
-            "MODELGATE_MAX_REQUEST_BODY_BYTES",
+            "MODELPORT_MAX_REQUEST_BODY_BYTES",
             DEFAULT_MAX_REQUEST_BODY_BYTES,
         );
         let max_concurrent_requests = resolve_usize_env(
             None,
-            "MODELGATE_MAX_CONCURRENT_REQUESTS",
+            "MODELPORT_MAX_CONCURRENT_REQUESTS",
             DEFAULT_MAX_CONCURRENT_REQUESTS,
         );
         let mut providers = HashMap::new();
@@ -768,7 +1251,9 @@ impl AppConfig {
 
         let aliases = default_aliases();
         let default_provider =
-            env_value("MODELGATE_DEFAULT_PROVIDER").unwrap_or_else(|| "deepseek".to_owned());
+            env_value("MODELPORT_DEFAULT_PROVIDER").unwrap_or_else(|| "deepseek".to_owned());
+        let mut smart_routing = SmartRoutingConfig::default();
+        apply_smart_routing_env_override(&mut smart_routing)?;
 
         Ok(Self {
             bind_addr,
@@ -779,6 +1264,7 @@ impl AppConfig {
             provider_order,
             providers,
             aliases,
+            smart_routing,
         })
     }
 }
@@ -921,6 +1407,44 @@ const MIMO_SPEC: ProviderSpec = ProviderSpec {
 
 const OPTIONAL_PROVIDER_SPECS: &[ProviderSpec] = &[
     ProviderSpec {
+        id: "cpa_codex",
+        display_name: "CPA · OpenAI Codex",
+        protocol: ProviderProtocol::OpenaiCompat,
+        base_url_env: "CPA_CODEX_BASE_URL",
+        base_url_env_fallbacks: &[],
+        default_base_url: "http://127.0.0.1:8317/v1",
+        api_key_env: Some("CPA_CODEX_API_KEY"),
+        api_key_env_fallbacks: &[],
+        api_key_required: true,
+        default_model_env: "CPA_CODEX_MODEL",
+        default_model: "gpt-5.3-codex",
+        models_env: "CPA_CODEX_MODELS",
+        models: &["gpt-5.3-codex"],
+        model_prefixes: &[],
+        passthrough_unknown_models: false,
+        max_tokens_field: MaxTokensField::MaxCompletionTokens,
+        deduplicate_stream_text: false,
+    },
+    ProviderSpec {
+        id: "cpa_claude",
+        display_name: "CPA · Claude Code",
+        protocol: ProviderProtocol::Anthropic,
+        base_url_env: "CPA_CLAUDE_BASE_URL",
+        base_url_env_fallbacks: &[],
+        default_base_url: "http://127.0.0.1:8317",
+        api_key_env: Some("CPA_CLAUDE_API_KEY"),
+        api_key_env_fallbacks: &[],
+        api_key_required: true,
+        default_model_env: "CPA_CLAUDE_MODEL",
+        default_model: "claude-sonnet-4-6",
+        models_env: "CPA_CLAUDE_MODELS",
+        models: &["claude-sonnet-4-6"],
+        model_prefixes: &[],
+        passthrough_unknown_models: false,
+        max_tokens_field: MaxTokensField::MaxTokens,
+        deduplicate_stream_text: false,
+    },
+    ProviderSpec {
         id: "deepseek_openai",
         display_name: "DeepSeek",
         protocol: ProviderProtocol::OpenaiCompat,
@@ -978,15 +1502,15 @@ const OPTIONAL_PROVIDER_SPECS: &[ProviderSpec] = &[
         id: "openai",
         display_name: "OpenAI",
         protocol: ProviderProtocol::OpenaiCompat,
-        base_url_env: "OPENAI_BASE_URL",
-        base_url_env_fallbacks: &[],
+        base_url_env: "MODELPORT_OPENAI_BASE_URL",
+        base_url_env_fallbacks: &["OPENAI_BASE_URL"],
         default_base_url: "https://api.openai.com/v1",
-        api_key_env: Some("OPENAI_API_KEY"),
-        api_key_env_fallbacks: &[],
+        api_key_env: Some("MODELPORT_OPENAI_API_KEY"),
+        api_key_env_fallbacks: &["OPENAI_API_KEY"],
         api_key_required: true,
-        default_model_env: "OPENAI_MODEL",
+        default_model_env: "MODELPORT_OPENAI_MODEL",
         default_model: "gpt-5.5",
-        models_env: "OPENAI_MODELS",
+        models_env: "MODELPORT_OPENAI_MODELS",
         models: &[
             "gpt-5.5",
             "gpt-5.5-pro",
@@ -1317,7 +1841,7 @@ fn insert_spec(
     provider_order: &mut Vec<String>,
     spec: &ProviderSpec,
 ) {
-    let default_model = env_value(spec.default_model_env).unwrap_or_else(|| {
+    let default_model = provider_env_value(spec, spec.default_model_env).unwrap_or_else(|| {
         if spec.id == "mimo" {
             env_value("ANTHROPIC_MODEL")
                 .filter(|model| model.starts_with("mimo-"))
@@ -1326,7 +1850,7 @@ fn insert_spec(
             spec.default_model.to_owned()
         }
     });
-    let mut models = env_list(spec.models_env, spec.models);
+    let mut models = provider_env_list(spec, spec.models_env, spec.models);
     if !models.contains(&default_model) {
         models.insert(0, default_model.clone());
     }
@@ -1371,6 +1895,10 @@ fn insert_spec(
                 buffer_stream_text,
             ),
             tool_use: default_tool_use_config(spec.id, spec.protocol, spec.deduplicate_stream_text),
+            reasoning: ReasoningConfig::default(),
+            sampling: SamplingConfig::default(),
+            token_counting: TokenCountingConfig::default(),
+            pricing: None,
         },
     );
 }
@@ -1390,7 +1918,7 @@ fn default_fidelity_mode(
 fn default_buffer_stream_text(provider_id: &str) -> bool {
     env_bool(
         &format!(
-            "MODELGATE_{}_BUFFER_STREAM_TEXT",
+            "MODELPORT_{}_BUFFER_STREAM_TEXT",
             env_key_fragment(provider_id)
         ),
         false,
@@ -1416,6 +1944,8 @@ fn default_tool_use_config(
         tool_choice: true,
         parallel_tool_calls: !is_single_tool_runtime(provider_id),
         streaming_arguments,
+        response_validation: ToolResponseValidation::BestEffort,
+        repair_invalid_arguments: false,
     }
 }
 
@@ -1450,11 +1980,14 @@ fn insert_provider(
 }
 
 fn should_enable_provider(spec: &ProviderSpec) -> bool {
-    if env_flag(&format!("MODELGATE_ENABLE_{}", env_key_fragment(spec.id))) {
+    if env_flag(&format!("MODELPORT_ENABLE_{}", env_key_fragment(spec.id))) {
         return true;
     }
 
-    if env_value(spec.base_url_env).is_some() || env_value(spec.default_model_env).is_some() {
+    if env_value(spec.base_url_env).is_some()
+        || provider_env_value(spec, spec.default_model_env).is_some()
+        || provider_env_value(spec, spec.models_env).is_some()
+    {
         return true;
     }
 
@@ -1470,7 +2003,7 @@ fn should_enable_custom_openai_provider() -> bool {
     env_value(CUSTOM_OPENAI_SPEC.base_url_env).is_some()
         || env_value(CUSTOM_OPENAI_SPEC.default_model_env).is_some()
         || env_value("CUSTOM_OPENAI_API_KEY").is_some()
-        || env_flag("MODELGATE_ENABLE_CUSTOM")
+        || env_flag("MODELPORT_ENABLE_CUSTOM")
 }
 
 fn extend_mimo_models_from_claude_env(models: &mut Vec<String>) {
@@ -1490,8 +2023,8 @@ fn extend_mimo_models_from_claude_env(models: &mut Vec<String>) {
     }
 }
 
-fn env_list(name: &str, defaults: &[&str]) -> Vec<String> {
-    env_value(name)
+fn provider_env_list(spec: &ProviderSpec, name: &str, defaults: &[&str]) -> Vec<String> {
+    provider_env_value(spec, name)
         .map(|value| {
             value
                 .split(',')
@@ -1504,16 +2037,51 @@ fn env_list(name: &str, defaults: &[&str]) -> Vec<String> {
         .unwrap_or_else(|| defaults.iter().map(|value| (*value).to_owned()).collect())
 }
 
-fn env_value(name: &str) -> Option<String> {
-    let process_value = crate::envutil::var(name).ok();
-    if process_value.is_some() {
-        return process_value;
+fn provider_env_value(spec: &ProviderSpec, name: &str) -> Option<String> {
+    let preferred = env_value(name);
+    let fallback = openai_legacy_env_name(spec.id, name).and_then(env_value);
+    preferred.or(fallback)
+}
+
+fn openai_legacy_env_name(provider_id: &str, preferred_name: &str) -> Option<&'static str> {
+    if provider_id != "openai" {
+        return None;
     }
+
+    match preferred_name {
+        "MODELPORT_OPENAI_MODEL" => Some("OPENAI_MODEL"),
+        "MODELPORT_OPENAI_MODELS" => Some("OPENAI_MODELS"),
+        _ => None,
+    }
+}
+
+fn validate_openai_legacy_env_fallbacks(issues: &mut Vec<ConfigIssue>) {
+    let active_fallbacks = OPENAI_LEGACY_ENV_MIGRATIONS
+        .iter()
+        .filter(|(preferred, legacy)| env_value(preferred).is_none() && env_value(legacy).is_some())
+        .map(|(preferred, legacy)| format!("`{legacy}` -> `{preferred}`"))
+        .collect::<Vec<_>>();
+
+    if !active_fallbacks.is_empty() {
+        issues.push(ConfigIssue::warning(format!(
+            "provider `openai` is using legacy client-style environment fallback(s): {}; migrate the ModelGate server to `MODELGATE_OPENAI_*` names so client `OPENAI_*` settings cannot be mistaken for upstream configuration",
+            active_fallbacks.join(", ")
+        )));
+    }
+}
+
+pub(crate) fn env_value(name: &str) -> Option<String> {
     let mut file_values = env_file_values();
-    let file_value = file_values.remove(name).or_else(|| {
-        crate::envutil::legacy_name(name).and_then(|legacy_name| file_values.remove(&legacy_name))
-    });
-    select_env_value(process_value, file_value)
+    if let Some(preferred_name) = crate::env_compat::preferred_name(name) {
+        let preferred_value = select_env_value(
+            crate::env_compat::var(&preferred_name).ok(),
+            file_values.remove(&preferred_name),
+        );
+        if preferred_value.is_some() {
+            return preferred_value;
+        }
+    }
+    select_env_value(crate::env_compat::var(name).ok(), file_values.remove(name))
 }
 
 fn select_env_value(process_value: Option<String>, file_value: Option<String>) -> Option<String> {
@@ -1523,100 +2091,96 @@ fn select_env_value(process_value: Option<String>, file_value: Option<String>) -
 fn validate_runtime_guardrail_env(issues: &mut Vec<ConfigIssue>) {
     for (name, requirement) in [
         (
-            "MODELGATE_MAX_REQUEST_BODY_BYTES",
+            "MODELPORT_MAX_REQUEST_BODY_BYTES",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_MAX_CONCURRENT_REQUESTS",
+            "MODELPORT_MAX_CONCURRENT_REQUESTS",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_MAX_CONCURRENT_STREAMS",
+            "MODELPORT_MAX_CONCURRENT_STREAMS",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_USAGE_LOG_LIMIT",
-            NumericEnvRequirement::NonZeroUsize,
-        ),
-        (
-            "MODELGATE_RATE_LIMIT_WINDOW_SECONDS",
+            "MODELPORT_RATE_LIMIT_WINDOW_SECONDS",
             NumericEnvRequirement::NonZeroU64,
         ),
         (
-            "MODELGATE_RATE_LIMIT_GLOBAL_PER_MINUTE",
+            "MODELPORT_RATE_LIMIT_GLOBAL_PER_MINUTE",
             NumericEnvRequirement::U32,
         ),
         (
-            "MODELGATE_RATE_LIMIT_API_KEY_PER_MINUTE",
+            "MODELPORT_RATE_LIMIT_API_KEY_PER_MINUTE",
             NumericEnvRequirement::U32,
         ),
         (
-            "MODELGATE_RATE_LIMIT_IP_PER_MINUTE",
+            "MODELPORT_RATE_LIMIT_IP_PER_MINUTE",
             NumericEnvRequirement::U32,
         ),
         (
-            "MODELGATE_RATE_LIMIT_PROVIDER_PER_MINUTE",
+            "MODELPORT_RATE_LIMIT_PROVIDER_PER_MINUTE",
             NumericEnvRequirement::U32,
         ),
         (
-            "MODELGATE_RATE_LIMIT_MODEL_PER_MINUTE",
+            "MODELPORT_RATE_LIMIT_MODEL_PER_MINUTE",
             NumericEnvRequirement::U32,
         ),
         (
-            "MODELGATE_MAX_MODEL_NAME_CHARS",
+            "MODELPORT_MAX_MODEL_NAME_CHARS",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_MAX_MESSAGES",
+            "MODELPORT_MAX_MESSAGES",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_MAX_MESSAGES_JSON_CHARS",
+            "MODELPORT_MAX_MESSAGES_JSON_CHARS",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_MAX_SYSTEM_JSON_CHARS",
+            "MODELPORT_MAX_SYSTEM_JSON_CHARS",
             NumericEnvRequirement::NonZeroUsize,
         ),
-        ("MODELGATE_MAX_TOOLS", NumericEnvRequirement::NonZeroUsize),
+        ("MODELPORT_MAX_TOOLS", NumericEnvRequirement::NonZeroUsize),
         (
-            "MODELGATE_MAX_TOOLS_JSON_CHARS",
+            "MODELPORT_MAX_TOOLS_JSON_CHARS",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_MAX_OUTPUT_TOKENS",
+            "MODELPORT_MAX_OUTPUT_TOKENS",
             NumericEnvRequirement::NonZeroU64,
         ),
         (
-            "MODELGATE_HTTP_CONNECT_TIMEOUT_SECS",
+            "MODELPORT_HTTP_CONNECT_TIMEOUT_SECS",
             NumericEnvRequirement::NonZeroU64,
         ),
         (
-            "MODELGATE_HTTP_REQUEST_TIMEOUT_SECS",
+            "MODELPORT_HTTP_REQUEST_TIMEOUT_SECS",
             NumericEnvRequirement::NonZeroU64,
         ),
         (
-            "MODELGATE_HTTP_STREAM_IDLE_TIMEOUT_SECS",
+            "MODELPORT_HTTP_STREAM_IDLE_TIMEOUT_SECS",
             NumericEnvRequirement::NonZeroU64,
         ),
         (
-            "MODELGATE_HTTP_MAX_RESPONSE_BYTES",
+            "MODELPORT_HTTP_MAX_RESPONSE_BYTES",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_HTTP_SSE_MAX_LINE_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_LINE_BYTES",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_HTTP_SSE_MAX_EVENT_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_EVENT_BYTES",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_HTTP_SSE_MAX_STREAM_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_STREAM_BYTES",
             NumericEnvRequirement::NonZeroUsize,
         ),
         (
-            "MODELGATE_ADMIN_SESSION_TTL_SECONDS",
+            "MODELPORT_ADMIN_SESSION_TTL_SECONDS",
             NumericEnvRequirement::NonZeroU64,
         ),
     ] {
@@ -1679,11 +2243,11 @@ fn env_file_values() -> HashMap<String, String> {
 }
 
 fn env_file_path() -> Option<PathBuf> {
-    if let Some(path) = crate::envutil::var_os("MODELGATE_ENV_FILE") {
+    if let Some(path) = crate::env_compat::var_os("MODELPORT_ENV_FILE") {
         return Some(PathBuf::from(path));
     }
 
-    let path = env::current_dir().ok()?.join(".env");
+    let path = std::env::current_dir().ok()?.join(".env");
     path.exists().then_some(path)
 }
 
@@ -1729,7 +2293,7 @@ fn first_env_owned(names: &[String]) -> Option<String> {
     names.iter().find_map(|name| env_value(name))
 }
 
-fn env_flag(name: &str) -> bool {
+pub(crate) fn env_flag(name: &str) -> bool {
     env_value(name)
         .map(|value| {
             matches!(
@@ -1763,11 +2327,11 @@ fn env_key_fragment(id: &str) -> String {
 }
 
 fn config_path() -> PathBuf {
-    if let Some(path) = service_env_value("MODELGATE_CONFIG") {
+    if let Some(path) = service_env_value("MODELPORT_CONFIG") {
         return PathBuf::from(path);
     }
 
-    let home = crate::envutil::var_os("HOME").unwrap_or_else(|| ".".into());
+    let home = crate::env_compat::var_os("HOME").unwrap_or_else(|| ".".into());
     PathBuf::from(home).join(".config/modelgate/config.toml")
 }
 
@@ -1825,7 +2389,7 @@ fn validate_provider(
     if let Err(err) = validate_provider_base_url_policy(
         id,
         &provider.base_url,
-        env_flag("MODELGATE_ALLOW_PRIVATE_PROVIDER_URLS"),
+        env_flag("MODELPORT_ALLOW_PRIVATE_PROVIDER_URLS"),
     ) {
         issues.push(ConfigIssue::error(format!(
             "provider `{id}` base_url is not allowed: {err}"
@@ -1916,12 +2480,280 @@ fn validate_provider(
         )));
     }
 
+    if provider.tool_use.repair_invalid_arguments
+        && (provider.protocol != ProviderProtocol::OpenaiCompat
+            || provider.tool_use.response_validation != ToolResponseValidation::Strict)
+    {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` can enable tool_use.repair_invalid_arguments only for an OpenAI-compatible provider with strict response validation"
+        )));
+    }
+
     if provider.protocol == ProviderProtocol::Anthropic
         && provider.tool_use.streaming_arguments != ToolArgumentMode::Native
     {
         issues.push(ConfigIssue::warning(format!(
             "provider `{id}` uses Anthropic protocol; tool_use.streaming_arguments is normally native"
         )));
+    }
+
+    if provider.reasoning.mode == ReasoningMode::LlamaCpp
+        && provider.protocol != ProviderProtocol::OpenaiCompat
+    {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` reasoning.mode=llama_cpp requires protocol=openai-compat"
+        )));
+    }
+    if provider.reasoning.mode == ReasoningMode::None
+        && (provider.reasoning.default_enabled.is_some()
+            || !provider.reasoning.model_enabled.is_empty()
+            || provider.reasoning.default_budget_tokens.is_some()
+            || !provider.reasoning.model_budget_tokens.is_empty())
+    {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` reasoning defaults require a non-none reasoning.mode"
+        )));
+    }
+    if provider.reasoning.default_budget_tokens == Some(0) {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` reasoning.default_budget_tokens must be positive"
+        )));
+    }
+    for (model, budget) in &provider.reasoning.model_budget_tokens {
+        if model.trim().is_empty() || *budget == 0 {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` reasoning.model_budget_tokens requires non-empty model names and positive budgets"
+            )));
+        }
+    }
+
+    if provider.sampling.mode == SamplingMode::LlamaCpp
+        && provider.protocol != ProviderProtocol::OpenaiCompat
+    {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` sampling.mode=llama_cpp requires protocol=openai-compat"
+        )));
+    }
+    if provider.sampling.mode == SamplingMode::None && !provider.sampling.profiles.is_empty() {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` sampling profiles require a non-none sampling.mode"
+        )));
+    }
+    for (model, profile) in &provider.sampling.profiles {
+        if model.trim().is_empty() {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` sampling.profiles requires non-empty model names"
+            )));
+        }
+        if profile
+            .temperature
+            .is_some_and(|value| !value.is_finite() || !(0.0..=2.0).contains(&value))
+        {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` sampling profile `{model}` temperature must be between 0 and 2"
+            )));
+        }
+        for (field, value) in [("top_p", profile.top_p), ("min_p", profile.min_p)] {
+            if value.is_some_and(|value| !value.is_finite() || !(0.0..=1.0).contains(&value)) {
+                issues.push(ConfigIssue::error(format!(
+                    "provider `{id}` sampling profile `{model}` {field} must be between 0 and 1"
+                )));
+            }
+        }
+        if profile.top_k == Some(0) {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` sampling profile `{model}` top_k must be positive"
+            )));
+        }
+        if profile
+            .presence_penalty
+            .is_some_and(|value| !value.is_finite() || !(-2.0..=2.0).contains(&value))
+        {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` sampling profile `{model}` presence_penalty must be between -2 and 2"
+            )));
+        }
+        if profile
+            .repeat_penalty
+            .is_some_and(|value| !value.is_finite() || value <= 0.0)
+        {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` sampling profile `{model}` repeat_penalty must be positive"
+            )));
+        }
+    }
+
+    if provider.token_counting.mode == TokenCountingMode::None
+        && (provider.token_counting.context_tokens.is_some()
+            || provider
+                .token_counting
+                .recommended_reasoning_input_tokens
+                .is_some()
+            || !provider
+                .token_counting
+                .model_recommended_input_tokens
+                .is_empty()
+            || provider.token_counting.max_output_tokens.is_some()
+            || !provider.token_counting.model_max_output_tokens.is_empty())
+    {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` context admission requires token_counting.mode=anthropic"
+        )));
+    }
+    if provider.token_counting.context_tokens == Some(0) {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` token_counting.context_tokens must be positive"
+        )));
+    }
+    if provider.token_counting.recommended_reasoning_input_tokens == Some(0) {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` token_counting.recommended_reasoning_input_tokens must be positive"
+        )));
+    }
+    for (model, limit) in &provider.token_counting.model_recommended_input_tokens {
+        if model.trim().is_empty() || *limit == 0 {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` token_counting.model_recommended_input_tokens requires non-empty model names and positive limits"
+            )));
+        }
+        if provider
+            .token_counting
+            .context_tokens
+            .is_some_and(|context| *limit > context)
+        {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` recommended input limit for `{model}` cannot exceed token_counting.context_tokens"
+            )));
+        }
+    }
+    if provider.token_counting.max_output_tokens == Some(0) {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` token_counting.max_output_tokens must be positive"
+        )));
+    }
+    if let (Some(maximum), Some(context)) = (
+        provider.token_counting.max_output_tokens,
+        provider.token_counting.context_tokens,
+    ) && maximum > context
+    {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` token_counting.max_output_tokens cannot exceed context_tokens"
+        )));
+    }
+    for (model, limit) in &provider.token_counting.model_max_output_tokens {
+        if model.trim().is_empty() || *limit == 0 {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` token_counting.model_max_output_tokens requires non-empty model names and positive limits"
+            )));
+        }
+        if provider
+            .token_counting
+            .max_output_tokens
+            .is_some_and(|maximum| *limit > maximum)
+        {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` output limit for `{model}` cannot exceed token_counting.max_output_tokens"
+            )));
+        }
+        if provider
+            .token_counting
+            .context_tokens
+            .is_some_and(|context| *limit > context)
+        {
+            issues.push(ConfigIssue::error(format!(
+                "provider `{id}` output limit for `{model}` cannot exceed token_counting.context_tokens"
+            )));
+        }
+    }
+    if let (Some(recommended), Some(context)) = (
+        provider.token_counting.recommended_reasoning_input_tokens,
+        provider.token_counting.context_tokens,
+    ) && recommended > context
+    {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{id}` recommended reasoning input cannot exceed context_tokens"
+        )));
+    }
+
+    if let Some(pricing) = provider.pricing {
+        for (field, value) in [
+            ("input_per_million", pricing.input_per_million),
+            ("output_per_million", pricing.output_per_million),
+            ("cache_write_per_million", pricing.cache_write_per_million),
+            ("cache_read_per_million", pricing.cache_read_per_million),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                issues.push(ConfigIssue::error(format!(
+                    "provider `{id}` pricing.{field} must be a finite non-negative number"
+                )));
+            }
+        }
+    }
+}
+
+fn validate_cpa_provider(
+    provider_id: &str,
+    provider: &ProviderConfig,
+    issues: &mut Vec<ConfigIssue>,
+) {
+    let expected_protocol = match provider_id {
+        "cpa_codex" => ProviderProtocol::OpenaiCompat,
+        "cpa_claude" => ProviderProtocol::Anthropic,
+        _ => return,
+    };
+
+    if provider.protocol != expected_protocol {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{provider_id}` must use protocol={}",
+            match expected_protocol {
+                ProviderProtocol::OpenaiCompat => "openai-compat",
+                ProviderProtocol::Anthropic => "anthropic",
+            }
+        )));
+    }
+    if !provider.api_key_required || provider.api_key_env.is_none() {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{provider_id}` must require a dedicated CPA client API key"
+        )));
+    }
+    if provider.models.is_empty() {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{provider_id}` requires an explicit model allowlist"
+        )));
+    }
+    if provider.passthrough_unknown_models {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{provider_id}` cannot enable passthrough_unknown_models"
+        )));
+    }
+    if !provider.model_prefixes.is_empty() {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{provider_id}` cannot claim model prefixes; use provider-qualified model names"
+        )));
+    }
+
+    let Ok(url) = Url::parse(&provider.base_url) else {
+        return;
+    };
+    let path = url.path().trim_end_matches('/');
+    if path.contains("/v0/management") {
+        issues.push(ConfigIssue::error(format!(
+            "provider `{provider_id}` must use CPA's client API, not its management API"
+        )));
+    }
+    match provider_id {
+        "cpa_codex" if !path.ends_with("/v1") => {
+            issues.push(ConfigIssue::error(
+                "provider `cpa_codex` base_url must end with `/v1`".to_owned(),
+            ));
+        }
+        "cpa_claude" if path.ends_with("/v1") => {
+            issues.push(ConfigIssue::error(
+                "provider `cpa_claude` base_url must omit `/v1`; ModelGate appends `/v1/messages`"
+                    .to_owned(),
+            ));
+        }
+        _ => {}
     }
 }
 
@@ -1959,11 +2791,12 @@ fn validate_provider_base_url_policy(
         || host.parse::<IpAddr>().is_ok_and(private_or_metadata_ip);
     if url.scheme() == "http"
         && !provider_allows_loopback_base_url(provider_id)
+        && !provider_allows_trusted_internal_http(provider_id, host)
         && (!allow_private_provider_urls || !private_literal_host)
-        && !env_flag("MODELGATE_ALLOW_INSECURE_PROVIDER_HTTP")
+        && !env_flag("MODELPORT_ALLOW_INSECURE_PROVIDER_HTTP")
     {
         return Err(
-            "remote provider URLs must use https; set MODELGATE_ALLOW_INSECURE_PROVIDER_HTTP=1 only for a trusted internal HTTP upstream"
+            "remote provider URLs must use https; set MODELPORT_ALLOW_INSECURE_PROVIDER_HTTP=1 only for a trusted internal HTTP upstream"
                 .to_owned(),
         );
     }
@@ -1973,24 +2806,67 @@ fn validate_provider_base_url_policy(
     }
 
     if host.eq_ignore_ascii_case("localhost") {
-        if provider_allows_loopback_base_url(provider_id) {
+        if provider_allows_loopback_base_url(provider_id)
+            || provider_allows_trusted_internal_http(provider_id, host)
+        {
             return Ok(());
         }
-        return Err("localhost base URLs are only allowed for local/custom providers".to_owned());
+        return Err(
+            "localhost base URLs are only allowed for local/custom/CPA providers".to_owned(),
+        );
     }
 
     if let Ok(ip) = host.parse::<IpAddr>() {
-        if ip.is_loopback() && provider_allows_loopback_base_url(provider_id) {
+        if ip.is_loopback()
+            && (provider_allows_loopback_base_url(provider_id)
+                || provider_allows_trusted_internal_http(provider_id, host))
+        {
             return Ok(());
         }
         if private_or_metadata_ip(ip) {
             return Err(format!(
-                "private, link-local, metadata, or unspecified IP `{ip}` requires MODELGATE_ALLOW_PRIVATE_PROVIDER_URLS=1"
+                "private, link-local, metadata, or unspecified IP `{ip}` requires MODELPORT_ALLOW_PRIVATE_PROVIDER_URLS=1"
             ));
         }
     }
 
     Ok(())
+}
+
+fn openai_base_url_targets_modelport_listener(base_url: &str, bind_addr: SocketAddr) -> bool {
+    let Ok(url) = Url::parse(base_url) else {
+        return false;
+    };
+    if url.port_or_known_default() != Some(bind_addr.port()) {
+        return false;
+    }
+    if url.path().trim_matches('/') != "v1" {
+        return false;
+    }
+
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_matches(['[', ']']).trim_end_matches('.');
+    if host.eq_ignore_ascii_case("localhost") {
+        return bind_addr.ip().is_loopback() || bind_addr.ip().is_unspecified();
+    }
+
+    let Ok(host_ip) = host.parse::<IpAddr>() else {
+        return false;
+    };
+    if !host_ip.is_loopback() && !host_ip.is_unspecified() {
+        return false;
+    }
+    if bind_addr.ip().is_unspecified() {
+        return true;
+    }
+
+    match (host_ip, bind_addr.ip()) {
+        (IpAddr::V4(host), IpAddr::V4(bind)) => host.is_unspecified() || host == bind,
+        (IpAddr::V6(host), IpAddr::V6(bind)) => host.is_unspecified() || host == bind,
+        _ => false,
+    }
 }
 
 fn provider_allows_loopback_base_url(provider_id: &str) -> bool {
@@ -1999,6 +2875,14 @@ fn provider_allows_loopback_base_url(provider_id: &str) -> bool {
             provider_id,
             "custom" | "ollama" | "local_sglang" | "local_vllm" | "local_llamacpp"
         )
+}
+
+fn provider_allows_trusted_internal_http(provider_id: &str, host: &str) -> bool {
+    provider_id.starts_with("cpa_")
+        && (host.eq_ignore_ascii_case("localhost")
+            || host.eq_ignore_ascii_case("host.docker.internal")
+            || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+            || !host.contains('.'))
 }
 
 fn private_or_metadata_ip(ip: IpAddr) -> bool {
@@ -2032,7 +2916,7 @@ fn ipv6_is_unicast_link_local(ip: std::net::Ipv6Addr) -> bool {
     (ip.segments()[0] & 0xffc0) == 0xfe80
 }
 
-fn is_placeholder_value(value: &str) -> bool {
+pub(crate) fn is_placeholder_value(value: &str) -> bool {
     let value = value.trim();
     value.is_empty()
         || value.starts_with("replace-with-")
@@ -2043,16 +2927,16 @@ fn is_placeholder_value(value: &str) -> bool {
 }
 
 fn default_auth_token() -> Option<String> {
-    env_value("MODELGATE_AUTH_TOKEN").or_else(|| env_value("ANTHROPIC_AUTH_TOKEN"))
+    env_value("MODELPORT_AUTH_TOKEN").or_else(|| env_value("ANTHROPIC_AUTH_TOKEN"))
 }
 
 fn require_auth_token(auth_token: Option<String>) -> Result<Option<String>, AppError> {
-    if auth_token.is_some() || env_flag("MODELGATE_ALLOW_NO_AUTH") {
+    if auth_token.is_some() || env_flag("MODELPORT_ALLOW_NO_AUTH") {
         return Ok(auth_token);
     }
 
     Err(AppError::Config(
-        "MODELGATE_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is required; set MODELGATE_ALLOW_NO_AUTH=1 only for isolated local testing".to_owned(),
+        "MODELPORT_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is required; set MODELPORT_ALLOW_NO_AUTH=1 only for isolated local testing".to_owned(),
     ))
 }
 
@@ -2101,6 +2985,10 @@ mod tests {
                 ProviderProtocol::OpenaiCompat,
                 true,
             ),
+            reasoning: ReasoningConfig::default(),
+            sampling: SamplingConfig::default(),
+            token_counting: TokenCountingConfig::default(),
+            pricing: None,
         };
         let openrouter = ProviderConfig {
             display_name: "OpenRouter".to_owned(),
@@ -2122,6 +3010,10 @@ mod tests {
                 ProviderProtocol::OpenaiCompat,
                 false,
             ),
+            reasoning: ReasoningConfig::default(),
+            sampling: SamplingConfig::default(),
+            token_counting: TokenCountingConfig::default(),
+            pricing: None,
         };
 
         AppConfig {
@@ -2139,6 +3031,52 @@ mod tests {
                 "sonnet-via-router".to_owned(),
                 "openrouter:anthropic/claude-sonnet-4".to_owned(),
             )]),
+            smart_routing: SmartRoutingConfig::default(),
+        }
+    }
+
+    fn test_cpa_provider(provider_id: &str) -> ProviderConfig {
+        let (display_name, protocol, base_url, api_key_env, default_model, max_tokens_field) =
+            match provider_id {
+                "cpa_codex" => (
+                    "CPA · OpenAI Codex",
+                    ProviderProtocol::OpenaiCompat,
+                    "http://127.0.0.1:8317/v1",
+                    "CPA_CODEX_API_KEY",
+                    "gpt-5.3-codex",
+                    MaxTokensField::MaxCompletionTokens,
+                ),
+                "cpa_claude" => (
+                    "CPA · Claude Code",
+                    ProviderProtocol::Anthropic,
+                    "http://127.0.0.1:8317",
+                    "CPA_CLAUDE_API_KEY",
+                    "claude-sonnet-4-6",
+                    MaxTokensField::MaxTokens,
+                ),
+                _ => panic!("unsupported test CPA provider"),
+            };
+
+        ProviderConfig {
+            display_name: display_name.to_owned(),
+            protocol,
+            base_url: base_url.to_owned(),
+            api_key_env: Some(api_key_env.to_owned()),
+            api_key: Some("test-cpa-client-key".to_owned()),
+            api_key_required: true,
+            default_model: default_model.to_owned(),
+            models: vec![default_model.to_owned()],
+            model_prefixes: Vec::new(),
+            passthrough_unknown_models: false,
+            max_tokens_field,
+            deduplicate_stream_text: false,
+            buffer_stream_text: false,
+            fidelity_mode: FidelityMode::BestEffort,
+            tool_use: ToolUseConfig::default_for_provider(provider_id, protocol, false),
+            reasoning: ReasoningConfig::default(),
+            sampling: SamplingConfig::default(),
+            token_counting: TokenCountingConfig::default(),
+            pricing: None,
         }
     }
 
@@ -2184,6 +3122,38 @@ mod tests {
             [providers.local_vllm.tool_use]
             parallel_tool_calls = false
             streaming_arguments = "best_effort"
+
+            [providers.local_vllm.reasoning]
+            mode = "llama_cpp"
+            default_enabled = false
+            model_enabled = { "qwen-fast" = false, "qwen-deep" = true }
+            default_budget_tokens = 4096
+            model_budget_tokens = { "qwen-fast" = 512, "qwen-deep" = 16384 }
+
+            [providers.local_vllm.sampling]
+            mode = "llama_cpp"
+
+            [providers.local_vllm.sampling.profiles."qwen-fast"]
+            temperature = 0.7
+            top_p = 0.8
+            top_k = 20
+            min_p = 0.0
+            presence_penalty = 1.5
+            repeat_penalty = 1.0
+
+            [providers.local_vllm.token_counting]
+            mode = "anthropic"
+            context_tokens = 131072
+            recommended_reasoning_input_tokens = 94208
+            model_recommended_input_tokens = { "qwen-fast" = 24576, "qwen-deep" = 94208 }
+            max_output_tokens = 32768
+            model_max_output_tokens = { "qwen-fast" = 4096, "qwen-deep" = 32768 }
+
+            [providers.local_vllm.pricing]
+            input_per_million = 0
+            output_per_million = 0
+            cache_write_per_million = 0
+            cache_read_per_million = 0
             "#,
         )
         .unwrap();
@@ -2203,12 +3173,73 @@ mod tests {
         assert_eq!(provider.max_tokens_field, Some(MaxTokensField::MaxTokens));
         assert_eq!(provider.fidelity_mode, Some(FidelityMode::Strict));
         assert_eq!(
+            provider.token_counting,
+            Some(TokenCountingConfig {
+                mode: TokenCountingMode::Anthropic,
+                context_tokens: Some(131072),
+                recommended_reasoning_input_tokens: Some(94208),
+                model_recommended_input_tokens: HashMap::from([
+                    ("qwen-fast".to_owned(), 24576),
+                    ("qwen-deep".to_owned(), 94208),
+                ]),
+                max_output_tokens: Some(32768),
+                model_max_output_tokens: HashMap::from([
+                    ("qwen-fast".to_owned(), 4096),
+                    ("qwen-deep".to_owned(), 32768),
+                ]),
+            })
+        );
+        assert_eq!(
+            provider.reasoning,
+            Some(ReasoningConfig {
+                mode: ReasoningMode::LlamaCpp,
+                default_enabled: Some(false),
+                model_enabled: HashMap::from([
+                    ("qwen-fast".to_owned(), false),
+                    ("qwen-deep".to_owned(), true),
+                ]),
+                default_budget_tokens: Some(4096),
+                model_budget_tokens: HashMap::from([
+                    ("qwen-fast".to_owned(), 512),
+                    ("qwen-deep".to_owned(), 16384),
+                ]),
+            })
+        );
+        assert_eq!(
+            provider.sampling,
+            Some(SamplingConfig {
+                mode: SamplingMode::LlamaCpp,
+                profiles: HashMap::from([(
+                    "qwen-fast".to_owned(),
+                    SamplingProfile {
+                        temperature: Some(0.7),
+                        top_p: Some(0.8),
+                        top_k: Some(20),
+                        min_p: Some(0.0),
+                        presence_penalty: Some(1.5),
+                        repeat_penalty: Some(1.0),
+                    },
+                )]),
+            })
+        );
+        assert_eq!(
+            provider.pricing,
+            Some(ModelPricing {
+                input_per_million: 0.0,
+                output_per_million: 0.0,
+                cache_write_per_million: 0.0,
+                cache_read_per_million: 0.0,
+            })
+        );
+        assert_eq!(
             provider.tool_use,
             Some(ToolUseConfig {
                 supported: true,
                 tool_choice: true,
                 parallel_tool_calls: false,
                 streaming_arguments: ToolArgumentMode::BestEffort,
+                response_validation: ToolResponseValidation::BestEffort,
+                repair_invalid_arguments: false,
             })
         );
     }
@@ -2266,6 +3297,25 @@ mod tests {
     }
 
     #[test]
+    fn provider_url_policy_allows_only_trusted_internal_http_for_cpa() {
+        for base_url in [
+            "http://127.0.0.1:8317/v1",
+            "http://cpa:8317/v1",
+            "http://host.docker.internal:8317/v1",
+        ] {
+            validate_provider_base_url_for_request("cpa_codex", base_url, false).unwrap();
+        }
+
+        let err = validate_provider_base_url_for_request(
+            "cpa_codex",
+            "http://cpa.example.com:8317/v1",
+            false,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("must use https"));
+    }
+
+    #[test]
     fn provider_url_policy_blocks_userinfo() {
         let err = validate_provider_base_url_for_request(
             "deepseek",
@@ -2294,19 +3344,19 @@ mod tests {
         let mut issues = Vec::new();
 
         validate_numeric_env_value(
-            "MODELGATE_MAX_MESSAGES",
+            "MODELPORT_MAX_MESSAGES",
             "0",
             NumericEnvRequirement::NonZeroUsize,
             &mut issues,
         );
         validate_numeric_env_value(
-            "MODELGATE_RATE_LIMIT_API_KEY_PER_MINUTE",
+            "MODELPORT_RATE_LIMIT_API_KEY_PER_MINUTE",
             "-1",
             NumericEnvRequirement::U32,
             &mut issues,
         );
         validate_numeric_env_value(
-            "MODELGATE_RATE_LIMIT_WINDOW_SECONDS",
+            "MODELPORT_RATE_LIMIT_WINDOW_SECONDS",
             "abc",
             NumericEnvRequirement::NonZeroU64,
             &mut issues,
@@ -2400,6 +3450,170 @@ mod tests {
                 .all(|issue| issue.severity != ConfigIssueSeverity::Error),
             "{issues:?}"
         );
+    }
+
+    #[test]
+    fn built_in_cpa_specs_are_isolated_and_closed_by_default() {
+        let codex = OPTIONAL_PROVIDER_SPECS
+            .iter()
+            .find(|spec| spec.id == "cpa_codex")
+            .unwrap();
+        let claude = OPTIONAL_PROVIDER_SPECS
+            .iter()
+            .find(|spec| spec.id == "cpa_claude")
+            .unwrap();
+
+        assert_eq!(codex.protocol, ProviderProtocol::OpenaiCompat);
+        assert_eq!(claude.protocol, ProviderProtocol::Anthropic);
+        assert_eq!(codex.api_key_env, Some("CPA_CODEX_API_KEY"));
+        assert_eq!(claude.api_key_env, Some("CPA_CLAUDE_API_KEY"));
+        assert!(codex.model_prefixes.is_empty());
+        assert!(claude.model_prefixes.is_empty());
+        assert!(!codex.passthrough_unknown_models);
+        assert!(!claude.passthrough_unknown_models);
+    }
+
+    #[test]
+    fn cpa_providers_validate_and_resolve_by_qualified_model() {
+        let mut config = test_config();
+        config.auth_token = Some("long-local-client-token".to_owned());
+        for provider_id in ["cpa_codex", "cpa_claude"] {
+            config.provider_order.push(provider_id.to_owned());
+            config
+                .providers
+                .insert(provider_id.to_owned(), test_cpa_provider(provider_id));
+        }
+
+        let issues = config.validation_issues();
+        assert!(
+            issues
+                .iter()
+                .all(|issue| issue.severity != ConfigIssueSeverity::Error),
+            "{issues:?}"
+        );
+        let resolved = config.resolve("cpa_claude:claude-sonnet-4-6").unwrap();
+        assert_eq!(resolved.provider_id, "cpa_claude");
+        assert_eq!(resolved.model, "claude-sonnet-4-6");
+    }
+
+    #[test]
+    fn cpa_validation_rejects_unsafe_or_ambiguous_configuration() {
+        let mut config = test_config();
+        config.auth_token = Some("long-local-client-token".to_owned());
+        let mut provider = test_cpa_provider("cpa_codex");
+        provider.protocol = ProviderProtocol::Anthropic;
+        provider.base_url = "http://127.0.0.1:8317/v0/management".to_owned();
+        provider.api_key_required = false;
+        provider.models.clear();
+        provider.model_prefixes.push("gpt-".to_owned());
+        provider.passthrough_unknown_models = true;
+        config.provider_order.push("cpa_codex".to_owned());
+        config.providers.insert("cpa_codex".to_owned(), provider);
+
+        let issues = config.validation_issues();
+        for expected in [
+            "must use protocol=openai-compat",
+            "must require a dedicated CPA client API key",
+            "requires an explicit model allowlist",
+            "cannot enable passthrough_unknown_models",
+            "cannot claim model prefixes",
+            "not its management API",
+            "must end with `/v1`",
+        ] {
+            assert!(
+                issues.iter().any(|issue| issue.message.contains(expected)),
+                "missing `{expected}` in {issues:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn smart_routing_groups_are_validated_and_advertised_in_shadow_mode() {
+        let mut config = test_config();
+        config.auth_token = Some("long-local-client-token".to_owned());
+        config.smart_routing = SmartRoutingConfig {
+            mode: SmartRoutingMode::Shadow,
+            default_profile: RoutingProfile::Balanced,
+            policy_version: "test-v1".to_owned(),
+            activation_percent: 0,
+            groups: HashMap::from([(
+                "general".to_owned(),
+                RouteGroupConfig {
+                    aliases: vec!["modelport-auto".to_owned()],
+                    default_profile: Some(RoutingProfile::Economy),
+                    candidates: vec![
+                        RouteCandidateConfig {
+                            provider: "mimo".to_owned(),
+                            model: "mimo-v2.5-pro".to_owned(),
+                            quality: 0.9,
+                            latency_hint_ms: 900,
+                            enabled: true,
+                        },
+                        RouteCandidateConfig {
+                            provider: "openrouter".to_owned(),
+                            model: "openrouter/auto".to_owned(),
+                            quality: 0.8,
+                            latency_hint_ms: 700,
+                            enabled: true,
+                        },
+                    ],
+                },
+            )]),
+        };
+
+        let issues = config.validation_issues();
+        assert!(
+            issues
+                .iter()
+                .all(|issue| issue.severity != ConfigIssueSeverity::Error),
+            "{issues:?}"
+        );
+        assert!(
+            config
+                .model_list()
+                .iter()
+                .any(|(model, _)| model == "modelport-auto")
+        );
+        let (group_id, group) = config.smart_route_group("modelport-auto").unwrap();
+        assert_eq!(group_id, "general");
+        assert_eq!(group.candidates.len(), 2);
+    }
+
+    #[test]
+    fn active_routing_defaults_to_a_zero_percent_canary() {
+        let mut config = test_config();
+        config.smart_routing.mode = SmartRoutingMode::Active;
+
+        assert_eq!(config.smart_routing.activation_percent, 0);
+        assert!(config.validation_issues().iter().any(|issue| {
+            issue.severity == ConfigIssueSeverity::Warning
+                && issue.message.contains("activation_percent=0")
+        }));
+    }
+
+    #[test]
+    fn validation_rejects_out_of_range_sampling_profile() {
+        let mut config = test_config();
+        config.auth_token = Some("long-local-client-token".to_owned());
+        config.providers.get_mut("mimo").unwrap().sampling = SamplingConfig {
+            mode: SamplingMode::LlamaCpp,
+            profiles: HashMap::from([(
+                "bad-profile".to_owned(),
+                SamplingProfile {
+                    temperature: Some(3.0),
+                    ..Default::default()
+                },
+            )]),
+        };
+
+        let issues = config.validation_issues();
+
+        assert!(issues.iter().any(|issue| {
+            issue.severity == ConfigIssueSeverity::Error
+                && issue
+                    .message
+                    .contains("temperature must be between 0 and 2")
+        }));
     }
 
     #[test]

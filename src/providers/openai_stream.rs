@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use async_stream::try_stream;
 use axum::response::sse::Event;
@@ -10,6 +10,9 @@ use uuid::Uuid;
 use crate::{
     error::AppError,
     http::SseFrameStream,
+    pricing,
+    stream_lifecycle::StreamLifecycle,
+    tool_use::ToolResponsePolicy,
     types::{anthropic_error_event, anthropic_event},
 };
 
@@ -21,7 +24,7 @@ pub(crate) fn openai_complete_to_anthropic_stream(
         let message_id = message
             .get("id")
             .and_then(Value::as_str)
-            .unwrap_or("msg_modelgate");
+            .unwrap_or("msg_modelport");
         yield message_start_event(message_id, &requested_model)?;
 
         if let Some(blocks) = message.get("content").and_then(Value::as_array) {
@@ -129,6 +132,8 @@ pub(crate) fn openai_stream_to_anthropic(
     model: String,
     deduplicate_stream_text: bool,
     deduplicate_tool_arguments: bool,
+    stream_lifecycle: StreamLifecycle,
+    tool_policy: ToolResponsePolicy,
 ) -> impl Stream<Item = Result<Event, AppError>> + Send {
     try_stream! {
         let message_id = format!("msg_{}", Uuid::new_v4().simple());
@@ -138,6 +143,7 @@ pub(crate) fn openai_stream_to_anthropic(
         let mut text_seen = String::new();
         let mut tools = BTreeMap::<usize, ToolState>::new();
         let mut finish_reason = "end_turn".to_owned();
+        let mut upstream_finish_reason = None::<String>;
         let mut stream_done = false;
         let mut saw_finish_reason = false;
 
@@ -148,6 +154,7 @@ pub(crate) fn openai_stream_to_anthropic(
                     if saw_finish_reason {
                         break;
                     }
+                    stream_lifecycle.mark_failed(err.to_string());
                     yield anthropic_error_event(&err)?;
                     return;
                 }
@@ -169,10 +176,18 @@ pub(crate) fn openai_stream_to_anthropic(
                         let app_error = AppError::UpstreamProtocol(format!(
                             "invalid OpenAI-compatible SSE chunk: {err}; data: {data}"
                         ));
+                        stream_lifecycle.mark_failed(app_error.to_string());
                         yield anthropic_error_event(&app_error)?;
                         return;
                     }
                 };
+
+                if let Some(usage) = chunk.usage.as_ref() {
+                    let response = json!({ "usage": usage });
+                    if let Some(usage) = pricing::openai_usage_if_present(&response) {
+                        stream_lifecycle.merge_usage(usage);
+                    }
+                }
 
                 if !message_started {
                     yield message_start_event(&message_id, &model)?;
@@ -182,6 +197,7 @@ pub(crate) fn openai_stream_to_anthropic(
                 for choice in chunk.choices {
                     if let Some(reason) = choice.finish_reason {
                         finish_reason = map_finish_reason(&reason).to_owned();
+                        upstream_finish_reason = Some(reason);
                         saw_finish_reason = true;
                         stream_done = true;
                     }
@@ -192,6 +208,11 @@ pub(crate) fn openai_stream_to_anthropic(
                         if content.is_empty() {
                             continue;
                         }
+                        stream_lifecycle.observe_response_fragment(
+                            tools.len(),
+                            true,
+                            upstream_finish_reason.as_deref(),
+                        );
 
                         let index = match text_index {
                             Some(index) => index,
@@ -223,6 +244,7 @@ pub(crate) fn openai_stream_to_anthropic(
 
                     if let Some(tool_calls) = choice.delta.tool_calls {
                         for tool_call in tool_calls {
+                            let observed_tool_count = tool_call.index.saturating_add(1);
                             let state = tools.entry(tool_call.index).or_insert_with(|| {
                                 let index = next_index;
                                 next_index += 1;
@@ -251,7 +273,12 @@ pub(crate) fn openai_stream_to_anthropic(
                             }
 
                             if !state.started && state.name.is_some() {
-                                yield start_tool_state(state)?;
+                                stream_lifecycle.observe_response_fragment(
+                                    observed_tool_count,
+                                    !text_seen.is_empty(),
+                                    upstream_finish_reason.as_deref(),
+                                );
+                                yield start_tool_state(state, &tool_policy)?;
                                 if let Some(event) =
                                     pending_tool_arguments_event(state, deduplicate_tool_arguments)?
                                 {
@@ -285,7 +312,12 @@ pub(crate) fn openai_stream_to_anthropic(
                         }
 
                         if !state.started && state.name.is_some() {
-                            yield start_tool_state(state)?;
+                            stream_lifecycle.observe_response_fragment(
+                                1,
+                                !text_seen.is_empty(),
+                                upstream_finish_reason.as_deref(),
+                            );
+                            yield start_tool_state(state, &tool_policy)?;
                             if let Some(event) =
                                 pending_tool_arguments_event(state, deduplicate_tool_arguments)?
                             {
@@ -309,6 +341,7 @@ pub(crate) fn openai_stream_to_anthropic(
             let app_error = AppError::UpstreamProtocol(
                 "OpenAI-compatible stream ended without [DONE] or finish_reason".to_owned(),
             );
+            stream_lifecycle.mark_failed(app_error.to_string());
             yield anthropic_error_event(&app_error)?;
             return;
         }
@@ -317,9 +350,49 @@ pub(crate) fn openai_stream_to_anthropic(
             let app_error = AppError::UpstreamProtocol(
                 "upstream stream ended before sending any SSE chunks".to_owned(),
             );
+            stream_lifecycle.mark_failed(app_error.to_string());
             yield anthropic_error_event(&app_error)?;
             return;
         }
+
+        let validation = (|| -> Result<(), AppError> {
+            let mut upstream_ids = HashSet::new();
+            for state in tools.values() {
+                tool_policy.validate_name(state.name.as_deref())?;
+                if tool_policy.is_strict()
+                    && let Some(id) = &state.upstream_id
+                    && !upstream_ids.insert(id.clone())
+                {
+                    return Err(AppError::UpstreamProtocol(format!(
+                        "OpenAI-compatible upstream returned duplicate tool call id `{id}`"
+                    )));
+                }
+                let arguments = if deduplicate_tool_arguments {
+                    state.complete_arguments().unwrap_or_default()
+                } else {
+                    state.all_arguments.clone()
+                };
+                let name = tool_policy.validate_name(state.name.as_deref())?;
+                tool_policy.parse_arguments(&name, &arguments)?;
+            }
+            tool_policy.validate_call_summary(
+                tools.len(),
+                upstream_finish_reason.as_deref(),
+            )
+        })();
+        if let Err(error) = validation {
+            stream_lifecycle.mark_failed(error.to_string());
+            yield anthropic_error_event(&error)?;
+            return;
+        }
+
+        stream_lifecycle.observe_response_fragment(
+            tools.len(),
+            !text_seen.is_empty(),
+            upstream_finish_reason.as_deref(),
+        );
+
+        stream_lifecycle.mark_completed();
 
         if let Some(index) = text_index {
             yield anthropic_event("content_block_stop", json!({
@@ -330,7 +403,7 @@ pub(crate) fn openai_stream_to_anthropic(
 
         for state in tools.values_mut() {
             if !state.started && (state.name.is_some() || state.has_argument_data()) {
-                yield start_tool_state(state)?;
+                yield start_tool_state(state, &tool_policy)?;
             }
 
             if state.started {
@@ -404,6 +477,7 @@ fn ingest_tool_arguments(state: &mut ToolState, arguments: String, deduplicate: 
         return;
     }
 
+    state.all_arguments.push_str(&arguments);
     if deduplicate {
         state.raw_arguments.push(arguments.clone());
         let arguments = text_delta(&mut state.arguments_seen, &arguments, true);
@@ -670,6 +744,7 @@ struct ToolState {
     arguments_seen: String,
     raw_arguments: Vec<String>,
     pending_arguments: String,
+    all_arguments: String,
 }
 
 impl ToolState {
@@ -682,6 +757,7 @@ impl ToolState {
             arguments_seen: String::new(),
             raw_arguments: Vec::new(),
             pending_arguments: String::new(),
+            all_arguments: String::new(),
         }
     }
 
@@ -706,6 +782,8 @@ impl ToolState {
 struct OpenAiStreamChunk {
     #[serde(default)]
     choices: Vec<OpenAiStreamChoice>,
+    #[serde(default)]
+    usage: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -743,13 +821,16 @@ struct OpenAiFunctionDelta {
     arguments: Option<String>,
 }
 
-fn start_tool_state(state: &mut ToolState) -> Result<Event, AppError> {
+fn start_tool_state(
+    state: &mut ToolState,
+    tool_policy: &ToolResponsePolicy,
+) -> Result<Event, AppError> {
     state.started = true;
     let id = state
         .upstream_id
         .clone()
         .unwrap_or_else(|| format!("toolu_{}", Uuid::new_v4().simple()));
-    let name = state.name.clone().unwrap_or_else(|| "tool".to_owned());
+    let name = tool_policy.validate_name(state.name.as_deref())?;
 
     anthropic_event(
         "content_block_start",
@@ -822,6 +903,8 @@ mod tests {
     use crate::{
         error::AppError,
         http::{SseFrame, SseFrameStream},
+        stream_lifecycle::{StreamLifecycle, UpstreamStreamState},
+        tool_use::ToolResponsePolicy,
     };
 
     use super::{
@@ -844,11 +927,14 @@ mod tests {
                 "must not be observed after finish_reason".to_owned(),
             )),
         ]));
+        let lifecycle = StreamLifecycle::new();
         let mut events = Box::pin(openai_stream_to_anthropic(
             frames,
             "test-model".to_owned(),
             false,
             false,
+            lifecycle.clone(),
+            ToolResponsePolicy::best_effort(),
         ));
         let mut count = 0usize;
         while let Some(event) = events.next().await {
@@ -857,6 +943,7 @@ mod tests {
         }
 
         assert_eq!(count, 6);
+        assert_eq!(lifecycle.state(), UpstreamStreamState::Completed);
     }
 
     #[test]

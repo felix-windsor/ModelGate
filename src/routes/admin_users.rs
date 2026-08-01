@@ -14,19 +14,14 @@ pub(super) async fn admin_users(
     headers: HeaderMap,
 ) -> Result<Json<Value>, AppError> {
     let actor = require_console_user(&state, &headers)?;
-    let requests = state
-        .metrics
-        .snapshot()
-        .messages
-        .iter()
-        .map(|message| message.requests_total)
-        .sum::<u64>();
-    let mut users = state.auth.list_users(requests);
+    let usage = state.ledger.management_usage().await?;
+    let mut users = state.auth.list_users(0);
     if actor.role == "user" {
         users.retain(|user| user.id == actor.id);
     }
     for user in &mut users {
         user.api_key_count = state.control.active_api_key_count(&user.id);
+        user.request_count_24h = usage.users_24h.get(&user.id).copied().unwrap_or(0);
     }
     Ok(Json(json!(users)))
 }
@@ -37,10 +32,23 @@ pub(super) async fn admin_create_user(
     Json(body): Json<CreateUserInput>,
 ) -> Result<Json<Value>, AppError> {
     let actor = require_admin_write_user(&state, &headers)?;
+    let approval_id = require_high_risk_change(
+        &state,
+        &headers,
+        "identity.permission",
+        &format!("user:new:{}", body.username),
+        &json!({
+            "username": body.username.clone(),
+            "email": body.email.clone(),
+            "role": body.role.clone(),
+            "status": body.status.clone(),
+        }),
+    )?;
     let auth = state.auth.clone();
     let user = tokio::task::spawn_blocking(move || auth.create_user(body))
         .await
         .map_err(|error| AppError::Config(format!("password worker failed: {error}")))??;
+    state.governance.mark_change_applied(&approval_id)?;
     record_admin_activity(
         &state,
         &actor,
@@ -48,7 +56,8 @@ pub(super) async fn admin_create_user(
         format!("user:{}", user.id),
         format!("创建用户 {}", user.username),
         "info",
-    );
+    )
+    .await;
     Ok(Json(json!(user)))
 }
 
@@ -59,6 +68,20 @@ pub(super) async fn admin_update_user(
     Json(body): Json<UpdateUserInput>,
 ) -> Result<Json<Value>, AppError> {
     let current_user = require_admin_write_user(&state, &headers)?;
+    let approval_id = if body.role.is_some() || body.status.is_some() {
+        Some(require_high_risk_change(
+            &state,
+            &headers,
+            "identity.permission",
+            &format!("user:{user_id}"),
+            &json!({
+                "role": body.role.clone(),
+                "status": body.status.clone(),
+            }),
+        )?)
+    } else {
+        None
+    };
     let was_inactive = state
         .auth
         .user_by_id(&user_id)
@@ -80,6 +103,9 @@ pub(super) async fn admin_update_user(
     if user.status != "active" {
         state.control.delete_user_resources(&user.id)?;
     }
+    if let Some(approval_id) = approval_id {
+        state.governance.mark_change_applied(&approval_id)?;
+    }
     record_admin_activity(
         &state,
         &current_user,
@@ -87,7 +113,8 @@ pub(super) async fn admin_update_user(
         format!("user:{user_id}"),
         format!("更新用户 {} ({})", user.username, user.role),
         "info",
-    );
+    )
+    .await;
     Ok(Json(json!(user)))
 }
 
@@ -97,8 +124,16 @@ pub(super) async fn admin_delete_user(
     Path(user_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     let current_user = require_admin_write_user(&state, &headers)?;
+    let approval_id = require_high_risk_change(
+        &state,
+        &headers,
+        "identity.permission",
+        &format!("user:{user_id}"),
+        &json!({ "delete": true }),
+    )?;
     state.auth.delete_user(&user_id, &current_user.id)?;
     state.control.delete_user_resources(&user_id)?;
+    state.governance.mark_change_applied(&approval_id)?;
     record_admin_activity(
         &state,
         &current_user,
@@ -106,6 +141,7 @@ pub(super) async fn admin_delete_user(
         format!("user:{user_id}"),
         format!("删除用户 {user_id} 并回收相关资源"),
         "warning",
-    );
+    )
+    .await;
     Ok(Json(json!({ "ok": true })))
 }

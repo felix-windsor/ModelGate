@@ -7,8 +7,10 @@ use std::{
 use crate::control::UsageEstimate;
 
 const MAX_MESSAGE_SERIES: usize = 512;
+const TRAFFIC_CLASS_COUNT: usize = 3;
 const OVERFLOW_PROVIDER_LABEL: &str = "__overflow__";
 const OVERFLOW_MODEL_LABEL: &str = "__other__";
+const OVERFLOW_TRAFFIC_LABEL: &str = "__overflow__";
 
 #[derive(Debug)]
 pub struct Metrics {
@@ -17,42 +19,42 @@ pub struct Metrics {
     max_message_series: usize,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct MetricsSnapshot {
-    pub uptime_seconds: u64,
-    pub routes: Vec<RouteMetricsSnapshot>,
     pub messages: Vec<MessageMetricsSnapshot>,
 }
 
-#[derive(Debug, Clone)]
-pub struct RouteMetricsSnapshot {
-    pub route: String,
-    pub requests_total: u64,
-    pub successes_total: u64,
-    pub failures_total: u64,
-    pub duration_ms_total: u64,
-}
-
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct MessageMetricsSnapshot {
     pub provider: String,
     pub model: String,
+    pub traffic_class: String,
     pub stream: bool,
     pub requests_total: u64,
     pub successes_total: u64,
     pub failures_total: u64,
-    pub duration_ms_total: u64,
-    pub input_tokens_total: u64,
-    pub output_tokens_total: u64,
-    pub cache_write_tokens_total: u64,
-    pub cache_read_tokens_total: u64,
-    pub cost_estimate_usd_total: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MessageMetricLabels<'a> {
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub traffic_class: &'a str,
+    pub stream: bool,
 }
 
 #[derive(Debug, Default)]
 struct MetricsInner {
     routes: BTreeMap<String, CounterSet>,
     messages: BTreeMap<MessageKey, MessageCounterSet>,
+    rejections: BTreeMap<RejectionKey, u64>,
+    ledger_operations: BTreeMap<String, LedgerOperationMetrics>,
+    routing_decisions: BTreeMap<RoutingDecisionKey, u64>,
+    routing_shadow_disagreements_total: u64,
+    reconciled_requests_total: u64,
+    reconciled_attempts_total: u64,
 }
 
 #[derive(Debug, Default)]
@@ -78,11 +80,32 @@ struct UsageCounterSet {
     cost_estimate_usd_total: f64,
 }
 
+#[derive(Debug, Default)]
+struct LedgerOperationMetrics {
+    failures_total: u64,
+    degraded: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct MessageKey {
     provider: String,
     model: String,
+    traffic_class: String,
     stream: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct RejectionKey {
+    route: String,
+    phase: String,
+    reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct RoutingDecisionKey {
+    mode: String,
+    profile: String,
+    provider: String,
 }
 
 impl Metrics {
@@ -103,26 +126,55 @@ impl Metrics {
             .record(success, duration);
     }
 
+    pub fn record_rejection(&self, route: &str, phase: &'static str, reason: &'static str) {
+        debug_assert!(matches!(
+            phase,
+            "authentication"
+                | "validation"
+                | "identity"
+                | "routing"
+                | "rate_limit"
+                | "admission"
+                | "concurrency"
+                | "ledger"
+        ));
+        let mut inner = self.inner.lock().expect("metrics lock poisoned");
+        let count = inner
+            .rejections
+            .entry(RejectionKey {
+                route: route.to_owned(),
+                phase: phase.to_owned(),
+                reason: reason.to_owned(),
+            })
+            .or_default();
+        *count = count.saturating_add(1);
+    }
+
     pub fn record_message(
         &self,
-        provider: &str,
-        model: &str,
-        stream: bool,
+        labels: MessageMetricLabels<'_>,
         success: bool,
         duration: Duration,
         usage: UsageEstimate,
     ) {
         let mut inner = self.inner.lock().expect("metrics lock poisoned");
         let mut key = MessageKey {
-            provider: provider.to_owned(),
-            model: model.to_owned(),
-            stream,
+            provider: labels.provider.to_owned(),
+            model: labels.model.to_owned(),
+            traffic_class: labels.traffic_class.to_owned(),
+            stream: labels.stream,
         };
-        if !inner.messages.contains_key(&key)
-            && inner.messages.len() >= self.max_message_series.saturating_sub(1)
-        {
+        let overflow_slots = self
+            .max_message_series
+            .saturating_sub(1)
+            .min(TRAFFIC_CLASS_COUNT);
+        let regular_series_limit = self.max_message_series.saturating_sub(overflow_slots);
+        if !inner.messages.contains_key(&key) && inner.messages.len() >= regular_series_limit {
             key.provider = OVERFLOW_PROVIDER_LABEL.to_owned();
             key.model = OVERFLOW_MODEL_LABEL.to_owned();
+            if overflow_slots < TRAFFIC_CLASS_COUNT {
+                key.traffic_class = OVERFLOW_TRAFFIC_LABEL.to_owned();
+            }
             key.stream = false;
         }
         inner
@@ -130,6 +182,58 @@ impl Metrics {
             .entry(key)
             .or_default()
             .record(success, duration, usage);
+    }
+
+    pub fn record_ledger_operation(&self, operation: &'static str, success: bool) {
+        let mut inner = self.inner.lock().expect("metrics lock poisoned");
+        let metrics = inner
+            .ledger_operations
+            .entry(operation.to_owned())
+            .or_default();
+        metrics.degraded = !success;
+        if !success {
+            metrics.failures_total = metrics.failures_total.saturating_add(1);
+        }
+    }
+
+    pub fn record_routing_decision(
+        &self,
+        mode: &str,
+        profile: &str,
+        provider: &str,
+        shadow_disagreement: bool,
+    ) {
+        let mut inner = self.inner.lock().expect("metrics lock poisoned");
+        let count = inner
+            .routing_decisions
+            .entry(RoutingDecisionKey {
+                mode: mode.to_owned(),
+                profile: profile.to_owned(),
+                provider: provider.to_owned(),
+            })
+            .or_default();
+        *count = count.saturating_add(1);
+        if shadow_disagreement {
+            inner.routing_shadow_disagreements_total =
+                inner.routing_shadow_disagreements_total.saturating_add(1);
+        }
+    }
+
+    pub fn record_reconciliation(&self, requests: u64, attempts: u64) {
+        let mut inner = self.inner.lock().expect("metrics lock poisoned");
+        inner.reconciled_requests_total = inner.reconciled_requests_total.saturating_add(requests);
+        inner.reconciled_attempts_total = inner.reconciled_attempts_total.saturating_add(attempts);
+    }
+
+    pub fn degraded_ledger_operations(&self) -> Vec<String> {
+        self.inner
+            .lock()
+            .expect("metrics lock poisoned")
+            .ledger_operations
+            .iter()
+            .filter(|(_, metrics)| metrics.degraded)
+            .map(|(operation, _)| operation.clone())
+            .collect()
     }
 
     pub fn render_prometheus(&self) -> String {
@@ -141,6 +245,14 @@ impl Metrics {
         output.push_str(&format!(
             "modelgate_uptime_seconds {}\n\n",
             self.started_at.elapsed().as_secs()
+        ));
+        output.push_str("# HELP modelgate_build_info Static release and source-build identity.\n");
+        output.push_str("# TYPE modelgate_build_info gauge\n");
+        output.push_str(&format!(
+            "modelgate_build_info{{version=\"{}\",revision=\"{}\",source_state=\"{}\"}} 1\n\n",
+            escape_label_value(crate::version::VERSION),
+            escape_label_value(crate::version::REVISION),
+            escape_label_value(crate::version::SOURCE_STATE),
         ));
 
         output.push_str(
@@ -159,69 +271,134 @@ impl Metrics {
         }
         output.push('\n');
 
-        output.push_str("# HELP modelgate_message_requests_total Total message requests by provider/model/stream.\n");
+        output.push_str(
+            "# HELP modelgate_routing_decisions_total Routing decisions observed by this process, by mode, profile, and selected provider.\n",
+        );
+        output.push_str("# TYPE modelgate_routing_decisions_total counter\n");
+        for (key, count) in &inner.routing_decisions {
+            output.push_str(&format!(
+                "modelgate_routing_decisions_total{{mode=\"{}\",profile=\"{}\",provider=\"{}\"}} {count}\n",
+                escape_label_value(&key.mode),
+                escape_label_value(&key.profile),
+                escape_label_value(&key.provider),
+            ));
+        }
+        output.push_str(
+            "# HELP modelgate_routing_shadow_disagreements_total Decisions where the recommendation differed from the configured baseline selection.\n",
+        );
+        output.push_str("# TYPE modelgate_routing_shadow_disagreements_total counter\n");
+        output.push_str(&format!(
+            "modelgate_routing_shadow_disagreements_total {}\n",
+            inner.routing_shadow_disagreements_total
+        ));
+        output.push('\n');
+
+        output.push_str(
+            "# HELP modelgate_inference_rejections_total Inference requests rejected before a Provider result, by bounded phase and reason.\n",
+        );
+        output.push_str("# TYPE modelgate_inference_rejections_total counter\n");
+        for (key, count) in &inner.rejections {
+            let labels = format!(
+                "route=\"{}\",phase=\"{}\",reason=\"{}\"",
+                escape_label_value(&key.route),
+                escape_label_value(&key.phase),
+                escape_label_value(&key.reason),
+            );
+            output.push_str(&format!(
+                "modelgate_inference_rejections_total{{{labels}}} {count}\n"
+            ));
+        }
+        output.push('\n');
+
+        output.push_str("# HELP modelgate_message_requests_total Total message requests by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_requests_total counter\n");
-        output.push_str("# HELP modelgate_message_successes_total Total successful message requests by provider/model/stream.\n");
+        output.push_str("# HELP modelgate_message_successes_total Total successful message requests by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_successes_total counter\n");
-        output.push_str("# HELP modelgate_message_failures_total Total failed message requests by provider/model/stream.\n");
+        output.push_str("# HELP modelgate_message_failures_total Total failed message requests by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_failures_total counter\n");
-        output.push_str("# HELP modelgate_message_duration_ms_total Total message request setup duration in milliseconds.\n");
+        output.push_str("# HELP modelgate_message_duration_ms_total Total message request lifecycle duration in milliseconds by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_duration_ms_total counter\n");
-        output.push_str("# HELP modelgate_message_input_tokens_total Total input tokens by provider/model/stream.\n");
+        output.push_str("# HELP modelgate_message_input_tokens_total Total input tokens by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_input_tokens_total counter\n");
-        output.push_str("# HELP modelgate_message_output_tokens_total Total output tokens by provider/model/stream.\n");
+        output.push_str("# HELP modelgate_message_output_tokens_total Total output tokens by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_output_tokens_total counter\n");
-        output.push_str("# HELP modelgate_message_cache_write_tokens_total Total cache write tokens by provider/model/stream.\n");
+        output.push_str("# HELP modelgate_message_cache_write_tokens_total Total cache write tokens by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_cache_write_tokens_total counter\n");
-        output.push_str("# HELP modelgate_message_cache_read_tokens_total Total cache read tokens by provider/model/stream.\n");
+        output.push_str("# HELP modelgate_message_cache_read_tokens_total Total cache read tokens by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_cache_read_tokens_total counter\n");
-        output.push_str("# HELP modelgate_message_cost_estimate_usd_total Total estimated message cost in USD by provider/model/stream.\n");
+        output.push_str("# HELP modelgate_message_cost_estimate_usd_total Total estimated message cost in USD by provider/model/traffic class/stream.\n");
         output.push_str("# TYPE modelgate_message_cost_estimate_usd_total counter\n");
         for (key, counters) in &inner.messages {
             let labels = format!(
-                "provider=\"{}\",model=\"{}\",stream=\"{}\"",
+                "provider=\"{}\",model=\"{}\",traffic_class=\"{}\",stream=\"{}\"",
                 escape_label_value(&key.provider),
                 escape_label_value(&key.model),
+                escape_label_value(&key.traffic_class),
                 key.stream
             );
             push_message_counter_set(&mut output, &labels, counters);
         }
+        output.push('\n');
+
+        output.push_str(
+            "# HELP modelgate_ledger_operation_failures_total Ledger operation failures by bounded operation.\n",
+        );
+        output.push_str("# TYPE modelgate_ledger_operation_failures_total counter\n");
+        output.push_str(
+            "# HELP modelgate_ledger_operation_degraded Whether the latest ledger operation failed.\n",
+        );
+        output.push_str("# TYPE modelgate_ledger_operation_degraded gauge\n");
+        for (operation, metrics) in &inner.ledger_operations {
+            let operation = escape_label_value(operation);
+            output.push_str(&format!(
+                "modelgate_ledger_operation_failures_total{{operation=\"{operation}\"}} {}\n",
+                metrics.failures_total
+            ));
+            output.push_str(&format!(
+                "modelgate_ledger_operation_degraded{{operation=\"{operation}\"}} {}\n",
+                u8::from(metrics.degraded)
+            ));
+        }
+        output.push_str(
+            "# HELP modelgate_ledger_reconciled_requests_total Expired request leases reconciled by this process.\n",
+        );
+        output.push_str("# TYPE modelgate_ledger_reconciled_requests_total counter\n");
+        output.push_str(&format!(
+            "modelgate_ledger_reconciled_requests_total {}\n",
+            inner.reconciled_requests_total
+        ));
+        output.push_str(
+            "# HELP modelgate_ledger_reconciled_attempts_total Expired attempt leases reconciled by this process.\n",
+        );
+        output.push_str("# TYPE modelgate_ledger_reconciled_attempts_total counter\n");
+        output.push_str(&format!(
+            "modelgate_ledger_reconciled_attempts_total {}\n",
+            inner.reconciled_attempts_total
+        ));
 
         output
     }
 
+    pub fn uptime_seconds(&self) -> u64 {
+        self.started_at.elapsed().as_secs()
+    }
+
+    #[cfg(test)]
     pub fn snapshot(&self) -> MetricsSnapshot {
         let inner = self.inner.lock().expect("metrics lock poisoned");
 
         MetricsSnapshot {
-            uptime_seconds: self.started_at.elapsed().as_secs(),
-            routes: inner
-                .routes
-                .iter()
-                .map(|(route, counters)| RouteMetricsSnapshot {
-                    route: route.clone(),
-                    requests_total: counters.requests_total,
-                    successes_total: counters.successes_total,
-                    failures_total: counters.failures_total,
-                    duration_ms_total: counters.duration_ms_total,
-                })
-                .collect(),
             messages: inner
                 .messages
                 .iter()
                 .map(|(key, message)| MessageMetricsSnapshot {
                     provider: key.provider.clone(),
                     model: key.model.clone(),
+                    traffic_class: key.traffic_class.clone(),
                     stream: key.stream,
                     requests_total: message.counters.requests_total,
                     successes_total: message.counters.successes_total,
                     failures_total: message.counters.failures_total,
-                    duration_ms_total: message.counters.duration_ms_total,
-                    input_tokens_total: message.usage.input_tokens_total,
-                    output_tokens_total: message.usage.output_tokens_total,
-                    cache_write_tokens_total: message.usage.cache_write_tokens_total,
-                    cache_read_tokens_total: message.usage.cache_read_tokens_total,
-                    cost_estimate_usd_total: message.usage.cost_estimate_usd_total,
                 })
                 .collect(),
         }
@@ -329,10 +506,17 @@ mod tests {
     fn renders_prometheus_metrics() {
         let metrics = Metrics::new();
         metrics.record_route("messages", true, Duration::from_millis(12));
+        metrics.record_rejection("messages", "validation", "invalid_request");
+        metrics.record_ledger_operation("request_finalization", false);
+        metrics.record_reconciliation(2, 3);
+        metrics.record_routing_decision("shadow", "balanced", "mimo", true);
         metrics.record_message(
-            "mimo",
-            "mimo-v2.5-pro",
-            false,
+            MessageMetricLabels {
+                provider: "mimo",
+                model: "mimo-v2.5-pro",
+                traffic_class: "business",
+                stream: false,
+            },
             true,
             Duration::from_millis(12),
             UsageEstimate {
@@ -347,25 +531,48 @@ mod tests {
         let rendered = metrics.render_prometheus();
 
         assert!(rendered.contains("modelgate_uptime_seconds"));
+        assert!(rendered.contains(&format!(
+            r#"modelgate_build_info{{version="{}""#,
+            crate::version::VERSION
+        )));
         assert!(rendered.contains(r#"modelgate_route_requests_total{route="messages"} 1"#));
         assert!(rendered.contains(
-            r#"modelgate_message_requests_total{provider="mimo",model="mimo-v2.5-pro",stream="false"} 1"#
+            r#"modelgate_message_requests_total{provider="mimo",model="mimo-v2.5-pro",traffic_class="business",stream="false"} 1"#
         ));
         assert!(rendered.contains(
-            r#"modelgate_message_input_tokens_total{provider="mimo",model="mimo-v2.5-pro",stream="false"} 3"#
+            r#"modelgate_message_input_tokens_total{provider="mimo",model="mimo-v2.5-pro",traffic_class="business",stream="false"} 3"#
         ));
         assert!(rendered.contains(
-            r#"modelgate_message_output_tokens_total{provider="mimo",model="mimo-v2.5-pro",stream="false"} 4"#
+            r#"modelgate_message_output_tokens_total{provider="mimo",model="mimo-v2.5-pro",traffic_class="business",stream="false"} 4"#
         ));
         assert!(rendered.contains(
-            r#"modelgate_message_cache_write_tokens_total{provider="mimo",model="mimo-v2.5-pro",stream="false"} 5"#
+            r#"modelgate_message_cache_write_tokens_total{provider="mimo",model="mimo-v2.5-pro",traffic_class="business",stream="false"} 5"#
         ));
         assert!(rendered.contains(
-            r#"modelgate_message_cache_read_tokens_total{provider="mimo",model="mimo-v2.5-pro",stream="false"} 6"#
+            r#"modelgate_message_cache_read_tokens_total{provider="mimo",model="mimo-v2.5-pro",traffic_class="business",stream="false"} 6"#
         ));
         assert!(rendered.contains(
-            r#"modelgate_message_cost_estimate_usd_total{provider="mimo",model="mimo-v2.5-pro",stream="false"} 0.000123"#
+            r#"modelgate_message_cost_estimate_usd_total{provider="mimo",model="mimo-v2.5-pro",traffic_class="business",stream="false"} 0.000123"#
         ));
+        assert!(rendered.contains(
+            r#"modelgate_inference_rejections_total{route="messages",phase="validation",reason="invalid_request"} 1"#
+        ));
+        assert!(rendered.contains(
+            r#"modelgate_ledger_operation_failures_total{operation="request_finalization"} 1"#
+        ));
+        assert!(rendered.contains(
+            r#"modelgate_ledger_operation_degraded{operation="request_finalization"} 1"#
+        ));
+        assert!(rendered.contains("modelgate_ledger_reconciled_requests_total 2"));
+        assert!(rendered.contains("modelgate_ledger_reconciled_attempts_total 3"));
+        assert!(rendered.contains(
+            r#"modelgate_routing_decisions_total{mode="shadow",profile="balanced",provider="mimo"} 1"#
+        ));
+        assert!(rendered.contains("modelgate_routing_shadow_disagreements_total 1"));
+        assert_eq!(
+            metrics.degraded_ledger_operations(),
+            vec!["request_finalization"]
+        );
     }
 
     #[test]
@@ -382,9 +589,12 @@ mod tests {
         };
         for model in ["model-a", "model-b", "model-c", "model-d"] {
             metrics.record_message(
-                "custom",
-                model,
-                false,
+                MessageMetricLabels {
+                    provider: "custom",
+                    model,
+                    traffic_class: "business",
+                    stream: false,
+                },
                 true,
                 Duration::from_millis(1),
                 UsageEstimate::default(),
@@ -399,5 +609,41 @@ mod tests {
                 .iter()
                 .any(|message| message.model == OVERFLOW_MODEL_LABEL && message.requests_total == 3)
         );
+    }
+
+    #[test]
+    fn overflow_series_do_not_merge_business_and_synthetic_traffic() {
+        let metrics = Metrics {
+            started_at: Instant::now(),
+            inner: Mutex::new(MetricsInner::default()),
+            max_message_series: 5,
+        };
+        for (model, traffic_class) in [
+            ("model-a", "business"),
+            ("model-b", "business"),
+            ("model-c", "business"),
+            ("model-d", "synthetic"),
+        ] {
+            metrics.record_message(
+                MessageMetricLabels {
+                    provider: "custom",
+                    model,
+                    traffic_class,
+                    stream: false,
+                },
+                true,
+                Duration::from_millis(1),
+                UsageEstimate::default(),
+            );
+        }
+
+        let snapshot = metrics.snapshot();
+        assert!(snapshot.messages.len() <= 5);
+        assert!(snapshot.messages.iter().any(|message| {
+            message.model == OVERFLOW_MODEL_LABEL && message.traffic_class == "business"
+        }));
+        assert!(snapshot.messages.iter().any(|message| {
+            message.model == OVERFLOW_MODEL_LABEL && message.traffic_class == "synthetic"
+        }));
     }
 }

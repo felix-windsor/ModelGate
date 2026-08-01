@@ -4,18 +4,18 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::*;
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DeleteProviderQuery {
     force: Option<bool>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProviderWriteBody {
     id: Option<String>,
@@ -34,16 +34,17 @@ pub(super) struct ProviderWriteBody {
     buffer_stream_text: Option<bool>,
     fidelity_mode: Option<String>,
     tool_use: Option<ToolUseConfig>,
+    pricing: Option<crate::pricing::ModelPricing>,
     disabled: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProviderDisableBody {
     disabled: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProviderModelWriteBody {
     model: String,
@@ -88,9 +89,19 @@ pub(super) async fn admin_create_provider(
         .clone()
         .ok_or_else(|| AppError::InvalidRequest("provider id is required".to_owned()))?;
     let disabled = body.disabled.unwrap_or(false);
+    let approval_payload = serde_json::to_value(&body)?;
+    let approval_id = require_high_risk_change(
+        &state,
+        &headers,
+        "provider.allowlist_change",
+        &format!("provider:{provider_id}"),
+        &approval_payload,
+    )?;
     let record = provider_body_to_record(&provider_id, body, None)?;
+    ensure_organization_approved_provider(&state, &record)?;
     let record = state.control.upsert_provider_override(record)?;
     state.control.set_provider_disabled(&record.id, disabled)?;
+    state.governance.mark_change_applied(&approval_id)?;
     record_admin_activity(
         &state,
         &actor,
@@ -98,7 +109,8 @@ pub(super) async fn admin_create_provider(
         format!("provider:{}", record.id),
         format!("新增供应商 {}", record.id),
         "info",
-    );
+    )
+    .await;
     Ok(Json(provider_row_by_id(&state, &record.id)?))
 }
 
@@ -110,16 +122,26 @@ pub(super) async fn admin_update_provider(
 ) -> Result<Json<Value>, AppError> {
     let actor = require_admin_write_user(&state, &headers)?;
     let disabled = body.disabled;
+    let approval_payload = serde_json::to_value(&body)?;
+    let approval_id = require_high_risk_change(
+        &state,
+        &headers,
+        "provider.allowlist_change",
+        &format!("provider:{provider_id}"),
+        &approval_payload,
+    )?;
     let current = management_config(&state)
         .providers
         .get(&provider_id)
         .cloned()
         .ok_or_else(|| AppError::ProviderNotFound(provider_id.clone()))?;
     let record = provider_body_to_record(&provider_id, body, Some(current))?;
+    ensure_organization_approved_provider(&state, &record)?;
     let record = state.control.upsert_provider_override(record)?;
     if let Some(disabled) = disabled {
         state.control.set_provider_disabled(&record.id, disabled)?;
     }
+    state.governance.mark_change_applied(&approval_id)?;
     record_admin_activity(
         &state,
         &actor,
@@ -127,7 +149,8 @@ pub(super) async fn admin_update_provider(
         format!("provider:{}", record.id),
         format!("更新供应商 {}", record.id),
         "info",
-    );
+    )
+    .await;
     Ok(Json(provider_row_by_id(&state, &record.id)?))
 }
 
@@ -145,9 +168,18 @@ pub(super) async fn admin_set_provider_disabled(
         return Err(AppError::ProviderNotFound(provider_id));
     }
     let disabled = body.disabled.unwrap_or(true);
+    let approval_payload = serde_json::to_value(&body)?;
+    let approval_id = require_high_risk_change(
+        &state,
+        &headers,
+        "provider.allowlist_change",
+        &format!("provider:{provider_id}"),
+        &approval_payload,
+    )?;
     state
         .control
         .set_provider_disabled(&provider_id, disabled)?;
+    state.governance.mark_change_applied(&approval_id)?;
     record_admin_activity(
         &state,
         &actor,
@@ -159,7 +191,8 @@ pub(super) async fn admin_set_provider_disabled(
             format!("启用供应商 {provider_id}")
         },
         if disabled { "warning" } else { "info" },
-    );
+    )
+    .await;
     Ok(Json(provider_row_by_id(&state, &provider_id)?))
 }
 
@@ -170,6 +203,14 @@ pub(super) async fn admin_delete_provider(
     Query(query): Query<DeleteProviderQuery>,
 ) -> Result<Response, AppError> {
     let actor = require_admin_write_user(&state, &headers)?;
+    let approval_payload = json!({ "delete": true, "force": query.force.unwrap_or(false) });
+    let approval_id = require_high_risk_change(
+        &state,
+        &headers,
+        "provider.allowlist_change",
+        &format!("provider:{provider_id}"),
+        &approval_payload,
+    )?;
     let management = management_config(&state);
     if !management.providers.contains_key(&provider_id) {
         return Err(AppError::ProviderNotFound(provider_id));
@@ -201,6 +242,7 @@ pub(super) async fn admin_delete_provider(
 
     let tombstone = state.config.snapshot().providers.contains_key(&provider_id);
     state.control.delete_provider(&provider_id, tombstone)?;
+    state.governance.mark_change_applied(&approval_id)?;
     record_admin_activity(
         &state,
         &actor,
@@ -208,7 +250,8 @@ pub(super) async fn admin_delete_provider(
         format!("provider:{provider_id}"),
         format!("删除供应商 {provider_id}"),
         "warning",
-    );
+    )
+    .await;
     Ok(Json(json!({ "ok": true, "providerId": provider_id })).into_response())
 }
 
@@ -223,18 +266,19 @@ pub(super) async fn admin_provider_models(
         return Err(AppError::ProviderNotFound(provider_id));
     };
 
-    let (success, message, models) = match discover_provider_models(&state, &provider).await {
-        Ok(models) => {
-            let message = if provider.protocol == ProviderProtocol::OpenaiCompat {
-                format!("discovered {} model(s)", models.len())
-            } else {
-                "model discovery is not available for this protocol; returned configured models"
-                    .to_owned()
-            };
-            (true, message, models)
-        }
-        Err(err) => (false, err.to_string(), Vec::new()),
-    };
+    let (success, message, models) =
+        match discover_provider_models(&state, &provider_id, &provider).await {
+            Ok(models) => {
+                let message = if provider_supports_model_discovery(&provider_id, &provider) {
+                    format!("discovered {} model(s)", models.len())
+                } else {
+                    "model discovery is not available for this protocol; returned configured models"
+                        .to_owned()
+                };
+                (true, message, models)
+            }
+            Err(err) => (false, err.audit_message(), Vec::new()),
+        };
     let tested_at = state.control.record_provider_test(
         provider_id.clone(),
         success,
@@ -248,7 +292,8 @@ pub(super) async fn admin_provider_models(
         format!("provider:{provider_id}"),
         format!("发现供应商 {provider_id} 模型: {message}"),
         if success { "info" } else { "warning" },
-    );
+    )
+    .await;
 
     Ok(Json(json!({
         "providerId": provider_id,
@@ -260,6 +305,52 @@ pub(super) async fn admin_provider_models(
     })))
 }
 
+pub(super) async fn admin_provider_balance(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(provider_id): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let actor = require_admin_write_user(&state, &headers)?;
+    if provider_id != "deepseek" {
+        return Err(AppError::InvalidRequest(
+            "online balance is currently supported only for the DeepSeek provider".to_owned(),
+        ));
+    }
+    let config = management_config(&state);
+    let provider = config
+        .providers
+        .get(&provider_id)
+        .ok_or_else(|| AppError::ProviderNotFound(provider_id.clone()))?;
+    let balance =
+        crate::providers::deepseek_account::fetch_balance(&state.transport, provider).await?;
+    record_admin_activity(
+        &state,
+        &actor,
+        "provider_balance_check",
+        format!("provider:{provider_id}"),
+        format!("查询供应商 {provider_id} 线上余额"),
+        if balance.is_available {
+            "info"
+        } else {
+            "warning"
+        },
+    )
+    .await;
+    Ok(Json(json!({
+        "providerId": provider_id,
+        "isAvailable": balance.is_available,
+        "balanceInfos": balance.balance_infos.into_iter().map(|info| json!({
+            "currency": info.currency,
+            "totalBalance": info.total_balance,
+            "grantedBalance": info.granted_balance,
+            "toppedUpBalance": info.topped_up_balance,
+        })).collect::<Vec<_>>(),
+        "checkedAt": now_millis_string(),
+        "managementScope": "read-monitor-alert",
+        "billingAuthority": "deepseek-console",
+    })))
+}
+
 pub(super) async fn admin_upsert_provider_model(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -267,10 +358,19 @@ pub(super) async fn admin_upsert_provider_model(
     Json(body): Json<ProviderModelWriteBody>,
 ) -> Result<Json<Value>, AppError> {
     let actor = require_admin_write_user(&state, &headers)?;
+    let approval_payload = serde_json::to_value(&body)?;
+    let approval_id = require_high_risk_change(
+        &state,
+        &headers,
+        "model.production_promotion",
+        &format!("provider:{provider_id}:model:{}", body.model),
+        &approval_payload,
+    )?;
     let config = management_config(&state);
     let Some(provider) = config.providers.get(&provider_id) else {
         return Err(AppError::ProviderNotFound(provider_id));
     };
+    ensure_organization_approved_model(&state, &provider_id, &body.model)?;
     let status = body.status.unwrap_or_else(|| "active".to_owned());
     if status == "disabled"
         && provider.default_model == body.model
@@ -298,6 +398,7 @@ pub(super) async fn admin_upsert_provider_model(
             created_at_ms: 0,
             updated_at_ms: 0,
         })?;
+    state.governance.mark_change_applied(&approval_id)?;
     record_admin_activity(
         &state,
         &actor,
@@ -312,7 +413,8 @@ pub(super) async fn admin_upsert_provider_model(
         } else {
             "info"
         },
-    );
+    )
+    .await;
     Ok(Json(json!({
         "ok": true,
         "providerId": provider_id,
@@ -328,6 +430,14 @@ pub(super) async fn admin_delete_provider_model(
     Json(body): Json<ProviderModelWriteBody>,
 ) -> Result<Json<Value>, AppError> {
     let actor = require_admin_write_user(&state, &headers)?;
+    let approval_payload = serde_json::to_value(&body)?;
+    let approval_id = require_high_risk_change(
+        &state,
+        &headers,
+        "provider.allowlist_change",
+        &format!("provider:{provider_id}:model:{}", body.model),
+        &approval_payload,
+    )?;
     let config = management_config(&state);
     let Some(provider) = config.providers.get(&provider_id) else {
         return Err(AppError::ProviderNotFound(provider_id));
@@ -348,6 +458,7 @@ pub(super) async fn admin_delete_provider_model(
     let record = state
         .control
         .delete_provider_model_override(&provider_id, &body.model)?;
+    state.governance.mark_change_applied(&approval_id)?;
     record_admin_activity(
         &state,
         &actor,
@@ -355,13 +466,65 @@ pub(super) async fn admin_delete_provider_model(
         format!("provider:{provider_id}:model:{}", record.model),
         format!("从供应商 {provider_id} 可路由列表移除模型 {}", record.model),
         "warning",
-    );
+    )
+    .await;
     Ok(Json(json!({
         "ok": true,
         "providerId": provider_id,
         "model": provider_model_row(&record),
         "provider": provider_row_by_id(&state, &provider_id)?,
     })))
+}
+
+fn ensure_organization_approved_provider(
+    state: &AppState,
+    record: &ProviderOverrideRecord,
+) -> Result<(), AppError> {
+    let catalog = state.config.snapshot();
+    let approved = catalog.providers.get(&record.id).ok_or_else(|| {
+        AppError::Forbidden(
+            "provider is not present in the organization-reviewed catalog; arbitrary compatible URLs are prohibited"
+                .to_owned(),
+        )
+    })?;
+    let candidate = provider_record_to_config(record)?;
+    if candidate.protocol != approved.protocol || candidate.base_url != approved.base_url {
+        return Err(AppError::Forbidden(
+            "provider protocol and base URL must exactly match the organization-reviewed catalog"
+                .to_owned(),
+        ));
+    }
+    if candidate
+        .models
+        .iter()
+        .any(|model| !approved.models.contains(model))
+        || candidate.passthrough_unknown_models != approved.passthrough_unknown_models
+    {
+        return Err(AppError::Forbidden(
+            "provider models must be an explicit subset of the organization-reviewed catalog"
+                .to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn ensure_organization_approved_model(
+    state: &AppState,
+    provider_id: &str,
+    model: &str,
+) -> Result<(), AppError> {
+    let catalog = state.config.snapshot();
+    let approved = catalog
+        .providers
+        .get(provider_id)
+        .ok_or_else(|| AppError::Forbidden("provider is not organization-approved".to_owned()))?;
+    if approved.models.iter().any(|approved| approved == model) {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden(
+            "model is not present in the organization-reviewed provider catalog".to_owned(),
+        ))
+    }
 }
 
 pub(super) async fn admin_create_provider_credential(
@@ -392,7 +555,8 @@ pub(super) async fn admin_create_provider_credential(
         format!("provider:{provider_id}:credential:{}", record.id),
         format!("新增供应商 {provider_id} 账号 {}", record.name),
         "info",
-    );
+    )
+    .await;
     Ok(Json(json!({
         "ok": true,
         "credential": provider_credential_row(&record, false),
@@ -433,7 +597,8 @@ pub(super) async fn admin_update_provider_credential(
         format!("provider:{provider_id}:credential:{}", record.id),
         format!("更新供应商 {provider_id} 账号 {}", record.name),
         "info",
-    );
+    )
+    .await;
     Ok(Json(json!({
         "ok": true,
         "credential": provider_credential_row(&record, active_id.as_deref() == Some(record.id.as_str())),
@@ -458,7 +623,8 @@ pub(super) async fn admin_select_provider_credential(
         format!("provider:{provider_id}:credential:{}", record.id),
         format!("切换供应商 {provider_id} 当前账号为 {}", record.name),
         "info",
-    );
+    )
+    .await;
     Ok(Json(json!({
         "ok": true,
         "credential": provider_credential_row(&record, true),
@@ -484,7 +650,8 @@ pub(super) async fn admin_set_provider_credential_pool_mode(
         format!("provider:{provider_id}:credential-pool"),
         format!("更新供应商 {provider_id} 号池策略为 {mode}"),
         "info",
-    );
+    )
+    .await;
     Ok(Json(json!({
         "ok": true,
         "providerId": provider_id,
@@ -510,7 +677,8 @@ pub(super) async fn admin_delete_provider_credential(
         format!("provider:{provider_id}:credential:{}", record.id),
         format!("删除供应商 {provider_id} 账号 {}", record.name),
         "warning",
-    );
+    )
+    .await;
     Ok(Json(json!({
         "ok": true,
         "credential": provider_credential_row(&record, false),
@@ -622,7 +790,7 @@ fn provider_body_to_record(
         .unwrap_or_else(|| {
             ToolUseConfig::default_for_provider(&id, protocol_kind, deduplicate_stream_text)
         });
-    validate_provider_tool_use(&id, &tool_use)?;
+    validate_provider_tool_use(&id, protocol_kind, &tool_use)?;
 
     Ok(ProviderOverrideRecord {
         id,
@@ -646,6 +814,9 @@ fn provider_body_to_record(
         buffer_stream_text,
         fidelity_mode,
         tool_use,
+        pricing: body
+            .pricing
+            .or_else(|| current_provider.and_then(|provider| provider.pricing)),
         created_at_ms: 0,
         updated_at_ms: 0,
     })
@@ -670,10 +841,22 @@ fn resolve_provider_api_key_env(
     Ok(requested.or_else(|| current.map(str::to_owned)))
 }
 
-fn validate_provider_tool_use(provider_id: &str, tool_use: &ToolUseConfig) -> Result<(), AppError> {
+fn validate_provider_tool_use(
+    provider_id: &str,
+    protocol: ProviderProtocol,
+    tool_use: &ToolUseConfig,
+) -> Result<(), AppError> {
     if !tool_use.supported && (tool_use.tool_choice || tool_use.parallel_tool_calls) {
         return Err(AppError::InvalidRequest(format!(
             "provider `{provider_id}` cannot enable toolChoice or parallelToolCalls when toolUse.supported=false"
+        )));
+    }
+    if tool_use.repair_invalid_arguments
+        && (protocol != ProviderProtocol::OpenaiCompat
+            || tool_use.response_validation != ToolResponseValidation::Strict)
+    {
+        return Err(AppError::InvalidRequest(format!(
+            "provider `{provider_id}` can enable repairInvalidArguments only for an OpenAI-compatible provider with strict response validation"
         )));
     }
 
@@ -693,9 +876,33 @@ mod tests {
             ..ToolUseConfig::default()
         };
 
-        let error = validate_provider_tool_use("local", &tool_use).unwrap_err();
+        let error = validate_provider_tool_use("local", ProviderProtocol::OpenaiCompat, &tool_use)
+            .unwrap_err();
 
         assert!(error.to_string().contains("toolUse.supported=false"));
+    }
+
+    #[test]
+    fn rejects_argument_repair_without_strict_openai_contract() {
+        let tool_use = ToolUseConfig {
+            repair_invalid_arguments: true,
+            response_validation: ToolResponseValidation::BestEffort,
+            ..ToolUseConfig::default()
+        };
+        assert!(
+            validate_provider_tool_use("local", ProviderProtocol::OpenaiCompat, &tool_use)
+                .unwrap_err()
+                .to_string()
+                .contains("strict response validation")
+        );
+
+        let tool_use = ToolUseConfig {
+            response_validation: ToolResponseValidation::Strict,
+            ..tool_use
+        };
+        assert!(
+            validate_provider_tool_use("native", ProviderProtocol::Anthropic, &tool_use).is_err()
+        );
     }
 
     #[test]

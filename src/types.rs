@@ -3,10 +3,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::{config::MaxTokensField, error::AppError};
+use crate::{config::MaxTokensField, error::AppError, tool_use::ToolResponsePolicy};
 
 pub use crate::fidelity::validate_anthropic_to_openai_fidelity;
-pub use crate::tool_use::{validate_anthropic_tool_capabilities, validate_anthropic_tooling};
+pub use crate::tool_use::validate_anthropic_tooling;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AnthropicRequest {
@@ -21,6 +21,39 @@ pub struct AnthropicRequest {
     pub stream: Option<bool>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AnthropicCountTokensRequest {
+    pub model: String,
+    #[serde(default)]
+    pub messages: Vec<Value>,
+    #[serde(default)]
+    pub system: Option<Value>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl AnthropicCountTokensRequest {
+    pub fn as_message_request(&self) -> AnthropicRequest {
+        AnthropicRequest {
+            model: self.model.clone(),
+            max_tokens: None,
+            messages: self.messages.clone(),
+            system: self.system.clone(),
+            stream: None,
+            extra: self.extra.clone(),
+        }
+    }
+}
+
+pub fn anthropic_count_tokens_request_value(
+    request: &AnthropicCountTokensRequest,
+    model: &str,
+) -> Result<Value, AppError> {
+    let mut value = serde_json::to_value(request)?;
+    value["model"] = Value::String(model.to_owned());
+    Ok(value)
 }
 
 pub fn anthropic_request_value(request: &AnthropicRequest, model: &str) -> Result<Value, AppError> {
@@ -74,6 +107,7 @@ pub fn anthropic_to_openai_request(
 
     copy_optional(&request.extra, &mut body, "temperature");
     copy_optional(&request.extra, &mut body, "top_p");
+    copy_optional(&request.extra, &mut body, "top_k");
     copy_optional(&request.extra, &mut body, "presence_penalty");
     copy_optional(&request.extra, &mut body, "frequency_penalty");
     copy_optional(&request.extra, &mut body, "seed");
@@ -102,6 +136,7 @@ pub fn anthropic_to_openai_request(
 pub fn openai_response_to_anthropic(
     response: &Value,
     requested_model: &str,
+    tool_policy: &ToolResponsePolicy,
 ) -> Result<Value, AppError> {
     let choice = response
         .get("choices")
@@ -124,25 +159,31 @@ pub fn openai_response_to_anthropic(
         }));
     }
 
+    let finish_reason = choice.get("finish_reason").and_then(Value::as_str);
     let mut emitted_tool_call = false;
+    let mut emitted_tool_call_count = 0usize;
+    let mut emitted_tool_call_ids = std::collections::HashSet::new();
     if let Some(tool_calls) = message.get("tool_calls").and_then(Value::as_array) {
         for call in tool_calls {
             emitted_tool_call = true;
+            emitted_tool_call_count += 1;
             let id = call
                 .get("id")
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned)
                 .unwrap_or_else(|| format!("toolu_{}", Uuid::new_v4().simple()));
+            if tool_policy.is_strict() && !emitted_tool_call_ids.insert(id.clone()) {
+                return Err(AppError::UpstreamProtocol(format!(
+                    "OpenAI-compatible upstream returned duplicate tool call id `{id}`"
+                )));
+            }
             let function = call.get("function").unwrap_or(&Value::Null);
-            let name = function
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("tool");
+            let name = tool_policy.validate_name(function.get("name").and_then(Value::as_str))?;
             let arguments = function
                 .get("arguments")
                 .and_then(Value::as_str)
                 .unwrap_or("{}");
-            let input = parse_tool_arguments(arguments);
+            let input = tool_policy.parse_arguments(&name, arguments)?;
 
             content.push(json!({
                 "type": "tool_use",
@@ -153,10 +194,8 @@ pub fn openai_response_to_anthropic(
         }
     }
     if !emitted_tool_call && let Some(function_call) = message.get("function_call") {
-        let name = function_call
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or("tool");
+        emitted_tool_call_count = 1;
+        let name = tool_policy.validate_name(function_call.get("name").and_then(Value::as_str))?;
         let arguments = function_call
             .get("arguments")
             .and_then(Value::as_str)
@@ -166,15 +205,13 @@ pub fn openai_response_to_anthropic(
             "type": "tool_use",
             "id": format!("toolu_{}", Uuid::new_v4().simple()),
             "name": name,
-            "input": parse_tool_arguments(arguments)
+            "input": tool_policy.parse_arguments(&name, arguments)?
         }));
     }
 
-    let finish_reason = choice
-        .get("finish_reason")
-        .and_then(Value::as_str)
-        .map(map_finish_reason)
-        .unwrap_or("end_turn");
+    tool_policy.validate_call_summary(emitted_tool_call_count, finish_reason)?;
+
+    let finish_reason = finish_reason.map(map_finish_reason).unwrap_or("end_turn");
 
     let usage = response.get("usage").unwrap_or(&Value::Null);
     let input_tokens = usage
@@ -187,7 +224,7 @@ pub fn openai_response_to_anthropic(
         .unwrap_or(0);
 
     Ok(json!({
-        "id": format!("msg_{}", response.get("id").and_then(Value::as_str).unwrap_or("modelgate")),
+        "id": format!("msg_{}", response.get("id").and_then(Value::as_str).unwrap_or("modelport")),
         "type": "message",
         "role": "assistant",
         "model": requested_model,
@@ -209,9 +246,11 @@ pub fn anthropic_event(event: &str, data: Value) -> Result<Event, AppError> {
 
 pub fn anthropic_error_event(error: &AppError) -> Result<Event, AppError> {
     let kind = match error {
-        AppError::InvalidRequest(_) | AppError::NotFound(_) | AppError::ProviderNotFound(_) => {
-            "invalid_request_error"
-        }
+        AppError::InvalidRequest(_)
+        | AppError::IdempotencyConflict(_)
+        | AppError::StateConflict(_)
+        | AppError::NotFound(_)
+        | AppError::ProviderNotFound(_) => "invalid_request_error",
         AppError::Auth => "authentication_error",
         AppError::Forbidden(_) => "permission_error",
         AppError::QuotaExceeded(_) | AppError::RateLimited { .. } => "rate_limit_error",
@@ -219,9 +258,10 @@ pub fn anthropic_error_event(error: &AppError) -> Result<Event, AppError> {
         | AppError::Config(_)
         | AppError::Database(_)
         | AppError::NotReady(_) => "server_error",
-        AppError::Transport(_) | AppError::Upstream { .. } | AppError::UpstreamProtocol(_) => {
-            "api_error"
-        }
+        AppError::Transport(_)
+        | AppError::Upstream { .. }
+        | AppError::UpstreamProtocol(_)
+        | AppError::ToolArgumentsInvalid { .. } => "api_error",
         AppError::Io(_) | AppError::Json(_) => "server_error",
     };
 
@@ -337,7 +377,7 @@ fn convert_user_message(blocks: &[Value]) -> Vec<Value> {
                         .get("tool_use_id")
                         .and_then(Value::as_str)
                         .unwrap_or("toolu_missing"),
-                    "content": content_to_text(block.get("content").unwrap_or(&Value::Null))
+                    "content": tool_result_to_text(block)
                 }));
             }
             _ => {}
@@ -383,6 +423,19 @@ fn content_to_text(content: &Value) -> String {
     String::new()
 }
 
+fn tool_result_to_text(block: &Value) -> String {
+    let content = content_to_text(block.get("content").unwrap_or(&Value::Null));
+    if block.get("is_error").and_then(Value::as_bool) == Some(true) {
+        if content.is_empty() {
+            "ModelGate tool execution error".to_owned()
+        } else {
+            format!("ModelGate tool execution error:\n{content}")
+        }
+    } else {
+        content
+    }
+}
+
 fn convert_tools(tools: &Value) -> Result<Value, AppError> {
     let tools = tools
         .as_array()
@@ -392,16 +445,20 @@ fn convert_tools(tools: &Value) -> Result<Value, AppError> {
         tools
             .iter()
             .map(|tool| {
+                let mut function = json!({
+                    "name": tool.get("name").cloned().unwrap_or(Value::String("tool".to_owned())),
+                    "description": tool.get("description").cloned().unwrap_or(Value::String(String::new())),
+                    "parameters": tool
+                        .get("input_schema")
+                        .cloned()
+                        .unwrap_or_else(|| json!({ "type": "object", "properties": {} }))
+                });
+                if let Some(strict) = tool.get("strict") {
+                    function["strict"] = strict.clone();
+                }
                 json!({
                     "type": "function",
-                    "function": {
-                        "name": tool.get("name").cloned().unwrap_or(Value::String("tool".to_owned())),
-                        "description": tool.get("description").cloned().unwrap_or(Value::String(String::new())),
-                        "parameters": tool
-                            .get("input_schema")
-                            .cloned()
-                            .unwrap_or_else(|| json!({ "type": "object", "properties": {} }))
-                    }
+                    "function": function
                 })
             })
             .collect(),
@@ -431,18 +488,6 @@ fn convert_tool_choice(tool_choice: &Value) -> Value {
     tool_choice.clone()
 }
 
-fn parse_tool_arguments(arguments: &str) -> Value {
-    if arguments.trim().is_empty() {
-        return json!({});
-    }
-
-    match serde_json::from_str::<Value>(arguments) {
-        Ok(value @ Value::Object(_)) => value,
-        Ok(value) => json!({ "_raw_arguments": value }),
-        Err(_) => json!({ "_raw_arguments": arguments }),
-    }
-}
-
 fn copy_optional(source: &Map<String, Value>, target: &mut Map<String, Value>, key: &str) {
     if let Some(value) = source.get(key) {
         target.insert(key.to_owned(), value.clone());
@@ -461,6 +506,7 @@ fn map_finish_reason(reason: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{ToolResponseValidation, ToolUseConfig};
 
     const STANDARD_MODEL: &str = "deepseek-v4-flash";
 
@@ -536,7 +582,7 @@ mod tests {
                         "tool_use_id": "toolu_read_manifest",
                         "content": [{
                             "type": "text",
-                            "text": "name = \"model-gate\""
+                            "text": "name = \"model-port\""
                         }]
                     }]
                 }
@@ -570,7 +616,7 @@ mod tests {
         assert_eq!(arguments["path"], "Cargo.toml");
         assert_eq!(body["messages"][2]["role"], "tool");
         assert_eq!(body["messages"][2]["tool_call_id"], "toolu_read_manifest");
-        assert_eq!(body["messages"][2]["content"], "name = \"model-gate\"");
+        assert_eq!(body["messages"][2]["content"], "name = \"model-port\"");
     }
 
     #[test]
@@ -606,6 +652,31 @@ mod tests {
         assert_eq!(body["max_completion_tokens"], 128);
         assert_eq!(body["tools"][0]["type"], "function");
         assert_eq!(body["tools"][0]["function"]["name"], "read_file");
+    }
+
+    #[test]
+    fn preserves_strict_tool_schema_for_openai_compatible_upstreams() {
+        let request: AnthropicRequest = serde_json::from_value(json!({
+            "model": STANDARD_MODEL,
+            "max_tokens": 128,
+            "tools": [{
+                "name": "read_file",
+                "strict": true,
+                "input_schema": { "type": "object", "additionalProperties": false }
+            }],
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .unwrap();
+
+        let body = anthropic_to_openai_request(
+            &request,
+            STANDARD_MODEL,
+            false,
+            MaxTokensField::MaxCompletionTokens,
+        )
+        .unwrap();
+
+        assert_eq!(body["tools"][0]["function"]["strict"], true);
     }
 
     #[test]
@@ -718,6 +789,23 @@ mod tests {
     }
 
     #[test]
+    fn preserves_anthropic_top_k_for_openai_compatible_runtimes() {
+        let request: AnthropicRequest = serde_json::from_value(json!({
+            "model": "qwen-plus",
+            "max_tokens": 128,
+            "top_k": 40,
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .unwrap();
+
+        let body =
+            anthropic_to_openai_request(&request, "qwen-plus", false, MaxTokensField::MaxTokens)
+                .unwrap();
+
+        assert_eq!(body["top_k"], 40);
+    }
+
+    #[test]
     fn converts_openai_tool_response_to_anthropic_blocks() {
         let response = json!({
             "id": "chatcmpl-1",
@@ -742,10 +830,71 @@ mod tests {
             }
         });
 
-        let body = openai_response_to_anthropic(&response, STANDARD_MODEL).unwrap();
+        let body = openai_response_to_anthropic(
+            &response,
+            STANDARD_MODEL,
+            &ToolResponsePolicy::best_effort(),
+        )
+        .unwrap();
         assert_eq!(body["stop_reason"], "tool_use");
         assert_eq!(body["content"][0]["type"], "tool_use");
         assert_eq!(body["content"][0]["input"]["path"], "Cargo.toml");
+    }
+
+    #[test]
+    fn strict_response_policy_rejects_undeclared_tool_name() {
+        let request: AnthropicRequest = serde_json::from_value(json!({
+            "model": STANDARD_MODEL,
+            "tools": [{"name": "read_file", "input_schema": {"type": "object"}}],
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .unwrap();
+        let tool_use = ToolUseConfig {
+            response_validation: ToolResponseValidation::Strict,
+            ..ToolUseConfig::default()
+        };
+        let policy = ToolResponsePolicy::for_anthropic_request(&request, &tool_use).unwrap();
+        let response = json!({
+            "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {"tool_calls": [{
+                    "id": "call_1",
+                    "function": {"name": "delete_file", "arguments": "{}"}
+                }]}
+            }]
+        });
+
+        let error = openai_response_to_anthropic(&response, STANDARD_MODEL, &policy).unwrap_err();
+
+        assert!(error.to_string().contains("undeclared tool `delete_file`"));
+    }
+
+    #[test]
+    fn strict_response_policy_rejects_non_object_arguments() {
+        let request: AnthropicRequest = serde_json::from_value(json!({
+            "model": STANDARD_MODEL,
+            "tools": [{"name": "read_file", "input_schema": {"type": "object"}}],
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .unwrap();
+        let tool_use = ToolUseConfig {
+            response_validation: ToolResponseValidation::Strict,
+            ..ToolUseConfig::default()
+        };
+        let policy = ToolResponsePolicy::for_anthropic_request(&request, &tool_use).unwrap();
+        let response = json!({
+            "choices": [{
+                "finish_reason": "tool_calls",
+                "message": {"tool_calls": [{
+                    "id": "call_1",
+                    "function": {"name": "read_file", "arguments": "[\"Cargo.toml\"]"}
+                }]}
+            }]
+        });
+
+        let error = openai_response_to_anthropic(&response, STANDARD_MODEL, &policy).unwrap_err();
+
+        assert!(error.to_string().contains("must be a JSON object"));
     }
 
     #[test]
@@ -769,7 +918,12 @@ mod tests {
             }]
         });
 
-        let body = openai_response_to_anthropic(&response, STANDARD_MODEL).unwrap();
+        let body = openai_response_to_anthropic(
+            &response,
+            STANDARD_MODEL,
+            &ToolResponsePolicy::best_effort(),
+        )
+        .unwrap();
 
         assert_eq!(body["content"][0]["type"], "tool_use");
         assert_eq!(
@@ -795,7 +949,12 @@ mod tests {
             }]
         });
 
-        let body = openai_response_to_anthropic(&response, STANDARD_MODEL).unwrap();
+        let body = openai_response_to_anthropic(
+            &response,
+            STANDARD_MODEL,
+            &ToolResponsePolicy::best_effort(),
+        )
+        .unwrap();
 
         assert_eq!(body["stop_reason"], "tool_use");
         assert_eq!(body["content"][0]["type"], "tool_use");
@@ -892,6 +1051,47 @@ mod tests {
         let err = validate_anthropic_tooling(&request).unwrap_err();
 
         assert!(err.to_string().contains("has already been answered"));
+    }
+
+    #[test]
+    fn marks_anthropic_tool_errors_in_openai_tool_content() {
+        let request: AnthropicRequest = serde_json::from_value(json!({
+            "model": STANDARD_MODEL,
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": [{
+                        "type": "tool_use",
+                        "id": "toolu_read",
+                        "name": "read_file",
+                        "input": {"path": "missing"}
+                    }]
+                },
+                {
+                    "role": "user",
+                    "content": [{
+                        "type": "tool_result",
+                        "tool_use_id": "toolu_read",
+                        "content": "file not found",
+                        "is_error": true
+                    }]
+                }
+            ]
+        }))
+        .unwrap();
+
+        let body = anthropic_to_openai_request(
+            &request,
+            STANDARD_MODEL,
+            false,
+            MaxTokensField::MaxCompletionTokens,
+        )
+        .unwrap();
+
+        assert_eq!(
+            body["messages"][1]["content"],
+            "ModelGate tool execution error:\nfile not found"
+        );
     }
 
     #[test]

@@ -35,18 +35,29 @@ pub(super) fn settings_row(state: &AppState) -> Value {
         },
         "auth": {
             "enabled": config.auth_token.is_some(),
-            "tokenEnvVar": "MODELGATE_AUTH_TOKEN",
+            "tokenEnvVar": "MODELPORT_AUTH_TOKEN",
             "allowNoAuth": config.auth_token.is_none(),
         },
         "gateway": {
             "defaultProvider": config.default_provider,
             "providerOrder": config.provider_order,
         },
+        "smartRouting": {
+            "mode": config.smart_routing.mode.as_str(),
+            "defaultProfile": config.smart_routing.default_profile.as_str(),
+            "policyVersion": config.smart_routing.policy_version,
+            "activationPercent": config.smart_routing.activation_percent,
+            "groupCount": config.smart_routing.groups.len(),
+            "candidateCount": config.smart_routing.groups.values()
+                .flat_map(|group| group.candidates.iter())
+                .filter(|candidate| candidate.enabled)
+                .count(),
+        },
         "rateLimits": {
             "maxConcurrentRequests": config.max_concurrent_requests,
             "maxRequestBodyBytes": config.max_request_body_bytes,
-            "requestTimeoutSecs": env_u64("MODELGATE_HTTP_REQUEST_TIMEOUT_SECS", 600),
-            "streamIdleTimeoutSecs": env_u64("MODELGATE_HTTP_STREAM_IDLE_TIMEOUT_SECS", 300),
+            "requestTimeoutSecs": env_u64("MODELPORT_HTTP_REQUEST_TIMEOUT_SECS", 600),
+            "streamIdleTimeoutSecs": env_u64("MODELPORT_HTTP_STREAM_IDLE_TIMEOUT_SECS", 300),
         },
         "runtime": runtime_row(state, &config),
         "setup": setup_row(state, &config),
@@ -57,6 +68,8 @@ fn runtime_row(state: &AppState, config: &AppConfig) -> Value {
     let base_url = local_base_url(config);
     json!({
         "apiEndpoint": format!("{base_url}/v1/messages"),
+        "anthropicEndpoint": format!("{base_url}/v1/messages"),
+        "openaiEndpoint": format!("{base_url}/v1/chat/completions"),
         "modelsEndpoint": format!("{base_url}/v1/models"),
         "adminEndpoint": format!("{base_url}/admin"),
         "controlDataPath": state.control.data_path(),
@@ -101,7 +114,7 @@ fn setup_row(state: &AppState, config: &AppConfig) -> Value {
             "API 认证",
             config.auth_token.is_some(),
             "已启用请求认证",
-            "未配置 MODELGATE_AUTH_TOKEN",
+            "未配置 MODELPORT_AUTH_TOKEN",
         ),
         setup_check(
             "providers",
@@ -240,6 +253,10 @@ mod tests {
             buffer_stream_text: false,
             fidelity_mode: FidelityMode::BestEffort,
             tool_use: Default::default(),
+            reasoning: Default::default(),
+            sampling: Default::default(),
+            token_counting: Default::default(),
+            pricing: None,
         };
         AppConfig {
             bind_addr: "127.0.0.1:17878".parse().unwrap(),
@@ -250,6 +267,7 @@ mod tests {
             aliases: Default::default(),
             max_request_body_bytes: 1024 * 1024,
             max_concurrent_requests: 64,
+            smart_routing: Default::default(),
         }
     }
 }

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use tokio::net::TcpListener;
 use tracing::{info, warn};
@@ -8,13 +8,21 @@ use crate::{
     auth::AuthStore,
     config::{AppConfig, ConfigIssueSeverity, RuntimeConfig},
     control::ControlStore,
+    deployment,
+    enterprise_ledger::EnterpriseLedger,
+    finalization::FinalizationTracker,
+    governance::{GovernanceStore, LocalScheduler, LocalSchedulerConfig},
     http::HttpTransport,
     metrics::Metrics,
+    oidc::OidcService,
     routes::{self, AppState, GatewaySecurityPolicy, RateLimiter, TrustedProxyConfig},
+    smart_router::SmartRouter,
+    version,
 };
 
 pub(crate) async fn serve() -> Result<(), AppError> {
     let config = AppConfig::load()?;
+    deployment::validate_environment()?;
     let issues = config.validation_issues();
     let errors = issues
         .iter()
@@ -35,9 +43,24 @@ pub(crate) async fn serve() -> Result<(), AppError> {
     }
 
     let bind_addr = config.bind_addr;
+    let ledger = Arc::new(EnterpriseLedger::connect_from_env().await?);
+    let finalizers = Arc::new(FinalizationTracker::default());
+    let metrics = Arc::new(Metrics::new());
+    let reconciled = ledger.reconcile_expired().await?;
+    metrics.record_ledger_operation("lease_reconciliation", true);
+    metrics.record_reconciliation(reconciled.requests, reconciled.attempts);
+    if reconciled.requests > 0 || reconciled.attempts > 0 {
+        warn!(
+            requests = reconciled.requests,
+            attempts = reconciled.attempts,
+            "reconciled expired inference ledger leases during startup"
+        );
+    }
+    ledger.spawn_reconciler(metrics.clone());
     let state = AppState {
         config: Arc::new(RuntimeConfig::new(config.clone())),
         auth: Arc::new(AuthStore::load_or_bootstrap(&config)?),
+        oidc: Arc::new(OidcService::from_env()?),
         control: Arc::new(ControlStore::load()?),
         security: Arc::new(GatewaySecurityPolicy::from_env()),
         rate_limiter: Arc::new(RateLimiter::from_env()),
@@ -46,11 +69,22 @@ pub(crate) async fn serve() -> Result<(), AppError> {
         ))),
         trusted_proxies: Arc::new(TrustedProxyConfig::from_env()?),
         transport: HttpTransport::new()?,
-        metrics: Arc::new(Metrics::new()),
+        metrics,
+        smart_router: Arc::new(SmartRouter::new()),
+        governance: Arc::new(GovernanceStore::load()?),
+        local_scheduler: LocalScheduler::new(LocalSchedulerConfig::from_env()?),
+        ledger,
+        finalizers: finalizers.clone(),
     };
 
     let listener = TcpListener::bind(bind_addr).await?;
-    info!(%bind_addr, "ModelGate listening");
+    info!(
+        %bind_addr,
+        version = version::VERSION,
+        revision = version::REVISION,
+        source_state = version::SOURCE_STATE,
+        "ModelGate listening"
+    );
 
     axum::serve(
         listener,
@@ -59,15 +93,34 @@ pub(crate) async fn serve() -> Result<(), AppError> {
     .with_graceful_shutdown(shutdown_signal())
     .await?;
 
+    let drain_timeout = finalization_drain_timeout();
+    if !finalizers.drain(drain_timeout).await {
+        warn!(
+            pending = finalizers.active(),
+            timeout_seconds = drain_timeout.as_secs(),
+            "timed out draining inference ledger finalizers during shutdown"
+        );
+    }
+
     Ok(())
 }
 
 fn stream_concurrency_limit(default: usize) -> usize {
-    crate::envutil::var("MODELGATE_MAX_CONCURRENT_STREAMS")
+    crate::env_compat::var("MODELPORT_MAX_CONCURRENT_STREAMS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(default)
         .max(1)
+}
+
+fn finalization_drain_timeout() -> Duration {
+    Duration::from_secs(
+        crate::env_compat::var("MODELPORT_FINALIZATION_DRAIN_TIMEOUT_SECONDS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(30)
+            .max(1),
+    )
 }
 
 async fn shutdown_signal() {

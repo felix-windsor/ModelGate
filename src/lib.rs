@@ -1,13 +1,23 @@
+#![recursion_limit = "256"]
+
 mod auth;
 mod cli;
 mod config;
 mod control;
 mod control_view;
-mod envutil;
+mod database;
+mod deployment;
+mod domain;
+mod enterprise_ledger;
+mod env_compat;
 mod error;
+mod exchange;
 mod fidelity;
+mod finalization;
+mod governance;
 mod http;
 mod metrics;
+mod oidc;
 mod policy;
 mod pricing;
 mod provider_credentials;
@@ -15,10 +25,13 @@ mod provider_status;
 mod providers;
 mod routes;
 mod server;
+mod smart_router;
 mod storage;
+mod stream_lifecycle;
 mod tool_use;
 mod types;
 mod usage;
+mod version;
 
 pub use error::AppError;
 
@@ -29,7 +42,7 @@ pub async fn run(args: Vec<String>) -> Result<(), AppError> {
     let _ = fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("model_gate=debug,tower_http=debug,axum=debug")),
+                .unwrap_or_else(|_| EnvFilter::new("model_gate=info,tower_http=info,axum=info")),
         )
         .try_init();
 

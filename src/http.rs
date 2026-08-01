@@ -1,5 +1,4 @@
 use std::{
-    env,
     pin::Pin,
     time::{Duration, Instant},
 };
@@ -48,28 +47,28 @@ pub struct SseFrame {
 impl HttpTransport {
     pub fn new() -> Result<Self, AppError> {
         let connect_timeout =
-            Duration::from_secs(env_u64("MODELGATE_HTTP_CONNECT_TIMEOUT_SECS", 10));
+            Duration::from_secs(env_u64("MODELPORT_HTTP_CONNECT_TIMEOUT_SECS", 10));
         let request_timeout =
-            Duration::from_secs(env_u64("MODELGATE_HTTP_REQUEST_TIMEOUT_SECS", 600));
+            Duration::from_secs(env_u64("MODELPORT_HTTP_REQUEST_TIMEOUT_SECS", 600));
         let stream_idle_timeout =
-            Duration::from_secs(env_u64("MODELGATE_HTTP_STREAM_IDLE_TIMEOUT_SECS", 300));
+            Duration::from_secs(env_u64("MODELPORT_HTTP_STREAM_IDLE_TIMEOUT_SECS", 300));
         let max_response_bytes = env_usize(
-            "MODELGATE_HTTP_MAX_RESPONSE_BYTES",
+            "MODELPORT_HTTP_MAX_RESPONSE_BYTES",
             DEFAULT_MAX_RESPONSE_BYTES,
         );
         let max_sse_line_bytes = env_usize(
-            "MODELGATE_HTTP_SSE_MAX_LINE_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_LINE_BYTES",
             DEFAULT_MAX_SSE_LINE_BYTES,
         );
         let max_sse_event_bytes = env_usize(
-            "MODELGATE_HTTP_SSE_MAX_EVENT_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_EVENT_BYTES",
             DEFAULT_MAX_SSE_EVENT_BYTES,
         );
         let max_sse_stream_bytes = env_usize(
-            "MODELGATE_HTTP_SSE_MAX_STREAM_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_STREAM_BYTES",
             DEFAULT_MAX_SSE_STREAM_BYTES,
         );
-        let user_agent = crate::envutil::var("MODELGATE_HTTP_USER_AGENT")
+        let user_agent = crate::env_compat::var("MODELPORT_HTTP_USER_AGENT")
             .unwrap_or_else(|_| format!("model-gate/{}", env!("CARGO_PKG_VERSION")));
 
         let client = Client::builder()
@@ -276,7 +275,7 @@ impl HttpTransport {
                         chunk.len(),
                         transport.max_sse_stream_bytes,
                         "stream",
-                        "MODELGATE_HTTP_SSE_MAX_STREAM_BYTES",
+                        "MODELPORT_HTTP_SSE_MAX_STREAM_BYTES",
                     )?;
                     line_buffer.extend_from_slice(&chunk);
 
@@ -289,7 +288,7 @@ impl HttpTransport {
                             line.len(),
                             transport.max_sse_event_bytes,
                             "event",
-                            "MODELGATE_HTTP_SSE_MAX_EVENT_BYTES",
+                            "MODELPORT_HTTP_SSE_MAX_EVENT_BYTES",
                         )?;
                         if let Some(frame) = handle_sse_line(
                             &line,
@@ -319,7 +318,7 @@ impl HttpTransport {
                         line_buffer.len(),
                         transport.max_sse_event_bytes,
                         "event",
-                        "MODELGATE_HTTP_SSE_MAX_EVENT_BYTES",
+                        "MODELPORT_HTTP_SSE_MAX_EVENT_BYTES",
                     )?;
                     if let Some(frame) = handle_sse_line(
                         &line_buffer,
@@ -370,7 +369,7 @@ fn ensure_sse_line_limit(line: &[u8], limit: usize) -> Result<(), AppError> {
     if line.len() > limit {
         return Err(sse_limit_error(
             "line",
-            "MODELGATE_HTTP_SSE_MAX_LINE_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_LINE_BYTES",
             limit,
         ));
     }
@@ -388,7 +387,7 @@ fn ensure_pending_sse_line_limit(line: &[u8], limit: usize) -> Result<(), AppErr
     if line_len > limit {
         return Err(sse_limit_error(
             "line",
-            "MODELGATE_HTTP_SSE_MAX_LINE_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_LINE_BYTES",
             limit,
         ));
     }
@@ -482,7 +481,7 @@ async fn response_body(response: Response, limit: usize) -> Result<Vec<u8>, AppE
         let chunk = chunk.map_err(request_error)?;
         if body.len().saturating_add(chunk.len()) > limit {
             return Err(AppError::UpstreamProtocol(format!(
-                "upstream response exceeded MODELGATE_HTTP_MAX_RESPONSE_BYTES ({limit})"
+                "upstream response exceeded MODELPORT_HTTP_MAX_RESPONSE_BYTES ({limit})"
             )));
         }
         body.extend_from_slice(&chunk);
@@ -516,7 +515,7 @@ async fn response_body_with_timeouts(
             let chunk = chunk.map_err(request_error)?;
             if body.len().saturating_add(chunk.len()) > limit {
                 return Err(AppError::UpstreamProtocol(format!(
-                    "upstream response exceeded MODELGATE_HTTP_MAX_RESPONSE_BYTES ({limit})"
+                    "upstream response exceeded MODELPORT_HTTP_MAX_RESPONSE_BYTES ({limit})"
                 )));
             }
             body.extend_from_slice(&chunk);
@@ -660,14 +659,14 @@ fn redact_after_marker(value: &str, marker: &str) -> String {
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
-    crate::envutil::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(default)
 }
 
 fn env_usize(name: &str, default: usize) -> usize {
-    crate::envutil::var(name)
+    crate::env_compat::var(name)
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(default)
@@ -856,16 +855,16 @@ mod tests {
         assert!(matches!(
             ensure_sse_line_limit(b"12345", 4),
             Err(AppError::UpstreamProtocol(message))
-                if message.contains("MODELGATE_HTTP_SSE_MAX_LINE_BYTES")
+                if message.contains("MODELPORT_HTTP_SSE_MAX_LINE_BYTES")
         ));
         assert_eq!(
-            checked_sse_bytes(4, 4, 8, "event", "MODELGATE_HTTP_SSE_MAX_EVENT_BYTES").unwrap(),
+            checked_sse_bytes(4, 4, 8, "event", "MODELPORT_HTTP_SSE_MAX_EVENT_BYTES").unwrap(),
             8
         );
         assert!(matches!(
-            checked_sse_bytes(4, 5, 8, "event", "MODELGATE_HTTP_SSE_MAX_EVENT_BYTES"),
+            checked_sse_bytes(4, 5, 8, "event", "MODELPORT_HTTP_SSE_MAX_EVENT_BYTES"),
             Err(AppError::UpstreamProtocol(message))
-                if message.contains("MODELGATE_HTTP_SSE_MAX_EVENT_BYTES")
+                if message.contains("MODELPORT_HTTP_SSE_MAX_EVENT_BYTES")
         ));
     }
 
@@ -966,7 +965,10 @@ mod tests {
             }),
         );
         let base_url = spawn_upstream(app).await;
-        let transport = test_transport(Duration::from_millis(25), 1024, 4096, 8192);
+        // Keep enough headroom for the local server to schedule under a fully
+        // parallel test run. The body is infinite, so this still exercises the
+        // total body timeout rather than the SSE handshake timeout.
+        let transport = test_transport(Duration::from_millis(250), 1024, 4096, 8192);
 
         let error = match transport
             .post_json_sse(
@@ -1071,7 +1073,7 @@ mod tests {
         assert_sse_limit(
             line_transport,
             line_url,
-            "MODELGATE_HTTP_SSE_MAX_LINE_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_LINE_BYTES",
         )
         .await;
 
@@ -1082,7 +1084,7 @@ mod tests {
         assert_sse_limit(
             event_transport,
             event_url,
-            "MODELGATE_HTTP_SSE_MAX_EVENT_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_EVENT_BYTES",
         )
         .await;
 
@@ -1091,7 +1093,7 @@ mod tests {
         assert_sse_limit(
             stream_transport,
             stream_url,
-            "MODELGATE_HTTP_SSE_MAX_STREAM_BYTES",
+            "MODELPORT_HTTP_SSE_MAX_STREAM_BYTES",
         )
         .await;
     }
