@@ -107,6 +107,9 @@ export function ApiKeysPage() {
   const [form, setForm] = useState({
     userId: '',
     name: '',
+    principalType: 'user' as 'user' | 'service_account',
+    purpose: '',
+    expiresAt: '',
     group: '',
     teamId: '',
     allowedModels: '',
@@ -153,17 +156,27 @@ export function ApiKeysPage() {
     if (!access.canCreate) return
     const user = users.find((item) => item.id === form.userId)
     if (!user || user.status !== 'active' || !form.name.trim()) return
+    const serviceAccount = form.principalType === 'service_account'
+    if (serviceAccount && (
+      form.purpose.trim().length < 8
+      || !form.expiresAt
+      || parsePolicyList(form.allowedModels).length === 0
+      || parsePolicyList(form.allowedProviders).length === 0
+    )) return
     createApiKey.mutate({
       userId: user.id,
       username: user.username,
       name: form.name.trim(),
+      principalType: form.principalType,
+      purpose: form.purpose.trim() || undefined,
+      expiresAt: form.expiresAt ? localDateTimeToMillis(form.expiresAt) : undefined,
       group: form.group.trim() || undefined,
       teamId: form.teamId || undefined,
       allowedModels: parsePolicyList(form.allowedModels),
       allowedProviders: parsePolicyList(form.allowedProviders),
     }, {
       onSuccess: (key) => {
-        setForm({ userId: '', name: '', group: '', teamId: '', allowedModels: '', allowedProviders: '' })
+        setForm({ userId: '', name: '', principalType: 'user', purpose: '', expiresAt: '', group: '', teamId: '', allowedModels: '', allowedProviders: '' })
         if (key.key) {
           setNewKey(key.key)
           toast.success('客户端密钥已创建')
@@ -422,6 +435,7 @@ export function ApiKeysPage() {
 
         <div className="mt-4 flex flex-wrap gap-2">
           <EndpointPill label="Anthropic" tag="默认" value={`${apiBaseUrl}/v1/messages`} onCopy={(value) => void copyText(value, 'Anthropic 端点')} />
+          <EndpointPill label="OpenAI Chat" value={`${apiBaseUrl}/v1/chat/completions`} onCopy={(value) => void copyText(value, 'OpenAI 端点')} />
           <EndpointPill label="模型列表" value={`${apiBaseUrl}/v1/models`} onCopy={(value) => void copyText(value, '模型列表端点')} />
           <div className="inline-flex h-8 items-center rounded-md border bg-background px-3 text-xs text-muted-foreground">
             已禁用 {formatNumber(revokedKeys)}
@@ -676,12 +690,17 @@ export function ApiKeysPage() {
               <div className="space-y-3 rounded-md border bg-muted/20 p-3">
                 <div>
                   <p className="text-sm font-medium">接入配置</p>
-                  <p className="mt-1 text-xs text-muted-foreground">复制后把 YOUR_MODEL 替换为模型列表端点返回的模型 ID，或管理员提供的稳定路由别名。OpenAI-compatible 是上游适配能力，不是客户端入口。</p>
+                  <p className="mt-1 text-xs text-muted-foreground">同一把密钥可访问 Anthropic Messages 与 OpenAI Chat Completions；把 YOUR_MODEL 替换为模型列表返回的 ID 或稳定路由别名。</p>
                 </div>
                 <CopySnippet
                   title="Claude Code / Anthropic SDK"
                   value={`ANTHROPIC_BASE_URL=${apiBaseUrl}\nANTHROPIC_AUTH_TOKEN=${newKey}\nANTHROPIC_MODEL=YOUR_MODEL`}
                   onCopy={(value) => void copyText(value, 'Claude Code 配置')}
+                />
+                <CopySnippet
+                  title="OpenAI SDK"
+                  value={`OPENAI_BASE_URL=${apiBaseUrl}/v1\nOPENAI_API_KEY=${newKey}\nOPENAI_MODEL=YOUR_MODEL`}
+                  onCopy={(value) => void copyText(value, 'OpenAI SDK 配置')}
                 />
               </div>
             </div>
@@ -705,6 +724,29 @@ export function ApiKeysPage() {
                 <Input id="create-key-name" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="例如：Alice 的 Claude Code" />
                 <p className="text-xs text-muted-foreground">使用能识别人员、设备或用途的名称，便于泄露时快速定位。</p>
               </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="create-key-principal">主体类型</Label>
+                  <Select value={form.principalType} onValueChange={(value) => setForm({ ...form, principalType: value as 'user' | 'service_account' })}>
+                    <SelectTrigger id="create-key-principal"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="user">个人密钥</SelectItem>
+                      <SelectItem value="service_account">服务账号（自动化）</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="create-key-expires">过期时间{form.principalType === 'service_account' ? '（必填，最长 90 天）' : '（可选）'}</Label>
+                  <Input id="create-key-expires" type="datetime-local" value={form.expiresAt} onChange={(event) => setForm({ ...form, expiresAt: event.target.value })} />
+                </div>
+              </div>
+              {form.principalType === 'service_account' && (
+                <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+                  <Label htmlFor="create-key-purpose">自动化用途 <span className="text-destructive" aria-hidden="true">*</span></Label>
+                  <Input id="create-key-purpose" value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} placeholder="例如：CI 每晚运行回归评测" />
+                  <p className="text-xs text-muted-foreground">必须填写至少 8 个字符的用途、明确的模型与 Provider 范围，并设置不超过 90 天的有效期。</p>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="create-key-group">标签（可选）</Label>
                 <Input id="create-key-group" value={form.group} onChange={(event) => setForm({ ...form, group: event.target.value })} placeholder="例如：研发 / CI" />
@@ -741,7 +783,7 @@ export function ApiKeysPage() {
             ) : (
               <>
                 <Button variant="outline" onClick={() => setShowCreateDialog(false)}>取消</Button>
-                <Button onClick={handleCreate} disabled={!form.userId || !form.name.trim() || usersLoading || createApiKey.isPending}>
+                <Button onClick={handleCreate} disabled={!form.userId || !form.name.trim() || usersLoading || createApiKey.isPending || (form.principalType === 'service_account' && (!form.expiresAt || form.purpose.trim().length < 8 || !form.allowedModels.trim() || !form.allowedProviders.trim()))}>
                   <KeyRound className="mr-2 h-4 w-4" />
                   {createApiKey.isPending ? '创建中…' : '创建密钥'}
                 </Button>

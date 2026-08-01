@@ -112,10 +112,10 @@ healthy.
   **Provider credentials**.
 - The full client secret appears once. The user must explicitly acknowledge that
   it was saved before closing the reveal step.
-- The one-time reveal provides ready-to-copy Claude Code/Anthropic client
-  environment settings using the real dashboard origin. A model remains an
-  explicit choice from `/v1/models`; the UI does not invent one. OpenAI
-  compatibility describes upstream adaptation, not a second public client API.
+- The one-time reveal provides ready-to-copy Claude Code/Anthropic and OpenAI
+  SDK environment settings using the real dashboard origin. Both public client
+  protocols use the same client key. A model remains an explicit choice from
+  `/v1/models`; the UI does not invent one.
 - Prefixes and previews are labelled as identifiers and are never offered as a
   usable secret.
 - List every active rolling spend window and its source. Do not invent usage

@@ -1,4 +1,4 @@
-import { Link, NavLink, useLocation } from 'react-router'
+import { NavLink, useLocation } from 'react-router'
 import { useAppStore, useAuthStore } from '@/stores'
 import { NAV_SECTIONS, navItemsForRole } from '@/lib/constants'
 import { api } from '@/lib/api-client'
@@ -14,6 +14,7 @@ import {
   Settings,
   ShieldCheck,
   Scale,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   X,
@@ -23,6 +24,7 @@ import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip'
 import { BrandMark } from '@/components/brand/BrandMark'
+import { gatewayProcessStatus } from './sidebar-status'
 
 const iconMap: Record<string, React.ElementType> = {
   LayoutDashboard,
@@ -34,6 +36,7 @@ const iconMap: Record<string, React.ElementType> = {
   Settings,
   ShieldCheck,
   Scale,
+  BookOpen,
 }
 
 interface SidebarProps {
@@ -55,7 +58,7 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
     staleTime: 10_000,
     retry: 1,
   })
-  const connected = !livenessError && liveness?.status === 'ok'
+  const processStatus = gatewayProcessStatus(liveness?.status, livenessError)
 
   return (
     <TooltipProvider delayDuration={0}>
@@ -150,15 +153,10 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
         {/* Status indicator + collapse toggle */}
         <div className={cn('flex items-center', isCollapsed ? 'justify-center p-2' : 'justify-between p-2')}>
           {!isCollapsed && (
-            <Link
-              to="/settings"
-              onClick={onNavigate}
-              className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              title={connected ? '网关健康检查正常，打开设置与诊断' : '暂时无法确认网关状态，打开设置与诊断'}
-            >
-              <span className={cn('h-2 w-2 shrink-0 rounded-full', connected ? 'bg-success' : livenessError ? 'bg-destructive' : 'bg-warning')} />
-              <span className="truncate">{connected ? '网关已连接' : livenessError ? '连接异常' : '正在检查'}</span>
-            </Link>
+            <div className="flex min-w-0 items-center gap-2 px-2 py-1.5 text-[11px] text-muted-foreground" title={processStatus.title}>
+              <span className={cn('h-2 w-2 shrink-0 rounded-full', processStatus.kind === 'online' ? 'bg-success' : processStatus.kind === 'error' ? 'bg-destructive' : 'bg-warning')} />
+              <span className="truncate">{processStatus.label}</span>
+            </div>
           )}
           {!mobile && (
             <Button variant="ghost" size="icon" onClick={toggle} className="h-8 w-8 shrink-0" aria-label={isCollapsed ? '展开侧栏' : '收起侧栏'}>

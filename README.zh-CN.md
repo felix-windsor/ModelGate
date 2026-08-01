@@ -5,7 +5,7 @@
 **简体中文**
 
 ModelGate 是面向 Claude Code、VS Code Claude 和 API 客户端的自托管
-Anthropic-compatible 模型网关。它用一个本地 `/v1/messages` 入口连接
+双协议模型网关。它用本地 `/v1/messages` 与 `/v1/chat/completions` 入口连接
 Anthropic-compatible 与 OpenAI-compatible Provider，并提供路由、Tool Use
 转换、鉴权、配额、请求日志、Provider 健康和轻量小团队控制台。
 
@@ -16,7 +16,7 @@ ModelGate 面向单台可信主机或小型可信网络，不是公网多租户�
 
 ## 已实现能力
 
-- Anthropic-compatible `POST /v1/messages` 和 `GET /v1/models`。
+- Anthropic-compatible `POST /v1/messages`、OpenAI-compatible `POST /v1/chat/completions` 和 `GET /v1/models`。
 - Anthropic 直通与 OpenAI Chat Completions 协议转换。
 - Anthropic 风格 SSE 转换，包括常见 Tool Use delta。
 - 模型别名、`provider:model`、精确模型和前缀路由。
@@ -33,7 +33,7 @@ ModelGate 面向单台可信主机或小型可信网络，不是公网多租户�
 
 ## 技术核心
 
-- **协议边界：** 对外保持 Anthropic Messages 契约，内部通过聚焦的 adapter
+- **协议边界：** 对外提供 Anthropic Messages 与 OpenAI Chat Completions 契约，内部通过聚焦的 adapter
   直通 Anthropic-compatible 流量，或转换为 OpenAI Chat Completions，包括有边界
   的 SSE 与常见 Tool Use 事件转换。
 - **确定性路由：** 按明确顺序解析 `provider:model`、alias、精确模型、模型前缀和

@@ -1,7 +1,8 @@
 # API Reference
 
-ModelGate exposes an Anthropic-compatible data plane and a dashboard control
-plane. The default backend origin is `http://127.0.0.1:17878`.
+ModelGate exposes Anthropic Messages and OpenAI Chat Completions client surfaces
+over one governed data plane, plus a dashboard control plane. The default
+backend origin is `http://127.0.0.1:17878`.
 
 ## Public Endpoints
 
@@ -12,6 +13,7 @@ plane. The default backend origin is `http://127.0.0.1:17878`.
 | `GET /readyz` | router/API key | Auth/control storage readiness plus detailed diagnostics; Provider degradation does not fail it. |
 | `GET /v1/models` | router/API key | Configured, visible model and alias catalog. Visibility does not prove upstream health. |
 | `POST /v1/messages` | router/API key | Anthropic-compatible Messages request. |
+| `POST /v1/chat/completions` | router/API key | OpenAI-compatible Chat Completions request; streaming responses use OpenAI SSE chunks. |
 | `GET /metrics` | router/API key | Prometheus text exposition. |
 
 Authenticate with either header:
@@ -51,6 +53,25 @@ features that cannot be represented safely by an OpenAI-compatible provider.
 
 Request-size and Tool Use limits are documented in
 [Configuration](CONFIGURATION.md#rate-limits-and-request-guardrails).
+
+## OpenAI Chat Completions
+
+Use the same client key and model IDs as the Messages endpoint:
+
+```bash
+curl -sS http://127.0.0.1:17878/v1/chat/completions \
+  -H "Authorization: Bearer $MODELGATE_AUTH_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{
+    "model": "deepseek:deepseek-v4-flash",
+    "messages": [{"role":"user","content":"Reply exactly: OK"}]
+  }'
+```
+
+Unsupported OpenAI fields fail closed instead of being silently discarded.
+The gateway records the client protocol separately from the selected upstream
+Provider protocol. A key permitted for a model/Provider has the same policy
+boundary on both client surfaces.
 
 ## Model Resolution
 

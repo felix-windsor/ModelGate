@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { approvedChangeHeaders, cleanupE2EUsers, csrfHeaders, login, requireE2EEnv, selectApprovedChange } from './helpers'
+import { approvedChangeHeaders, cleanupE2EUsers, csrfHeaders, dateTimeLocal, login, requireE2EEnv, selectApprovedChange } from './helpers'
 
 test.describe('users and API keys', () => {
   test.beforeEach(async ({ page }) => {
@@ -86,7 +86,7 @@ test.describe('users and API keys', () => {
     expect(savedKey?.allowedProviders).toContain('deepseek')
   })
 
-  test('new client key reveal provides one-time ready-to-copy Anthropic settings', async ({ page }) => {
+  test('new client key reveal provides one-time dual-protocol settings', async ({ page }) => {
     const suffix = Date.now()
     const username = `e2e_reveal_${suffix}`
     const email = `${username}@modelgate.local`
@@ -118,8 +118,58 @@ test.describe('users and API keys', () => {
     await expect(revealedKey).toHaveValue(/^sk-mp-/)
     await expect(dialog.getByText('完整密钥只显示这一次。', { exact: false })).toBeVisible()
     await expect(dialog.getByText('Claude Code / Anthropic SDK')).toBeVisible()
-    await expect(dialog.getByText(/OpenAI-compatible 是上游适配能力/)).toBeVisible()
+    await expect(dialog.getByText('OpenAI SDK')).toBeVisible()
+    await expect(dialog.getByText(/同一把密钥可访问 Anthropic Messages 与 OpenAI Chat Completions/)).toBeVisible()
     await dialog.getByRole('button', { name: '已保存，关闭' }).click()
     await expect(dialog).toBeHidden()
+  })
+
+  test('issues a bounded service-account key for automation', async ({ page }) => {
+    const suffix = Date.now()
+    const username = `e2e_service_${suffix}`
+    const email = `${username}@modelgate.local`
+    const createUserResponse = await page.request.post('/admin/users', {
+      headers: await approvedChangeHeaders(page, {
+        action: 'identity.permission',
+        target: `user:new:${username}`,
+        payload: { username, email, role: 'user', status: 'active' },
+      }),
+      data: { username, email, password: 'e2e-password-12345', role: 'user', status: 'active' },
+    })
+    expect(createUserResponse.ok()).toBeTruthy()
+
+    const keyName = `e2e_service_key_${suffix}`
+    await page.goto('/api-keys')
+    await page.getByRole('button', { name: '创建密钥' }).click()
+    const dialog = page.getByRole('dialog', { name: '创建客户端密钥' })
+    await dialog.getByRole('combobox', { name: '用户' }).click()
+    await page.getByRole('option', { name: new RegExp(username) }).click()
+    await dialog.getByLabel('名称').fill(keyName)
+    await dialog.getByRole('combobox', { name: '主体类型' }).click()
+    await page.getByRole('option', { name: '服务账号（自动化）' }).click()
+    await dialog.getByLabel(/过期时间/).fill(dateTimeLocal(Date.now() + 30 * 24 * 60 * 60 * 1_000))
+    await dialog.getByLabel(/自动化用途/).fill('Playwright nightly regression automation')
+    await dialog.getByLabel('允许模型（可选）').fill('deepseek-v4-flash')
+    await dialog.getByLabel('允许上游 Provider（可选）').fill('deepseek')
+    await dialog.getByRole('button', { name: '创建密钥' }).click()
+    await expect(dialog.locator('#new-api-key')).toHaveValue(/^sk-mp-/)
+    await dialog.getByRole('button', { name: '已保存，关闭' }).click()
+
+    const response = await page.request.get('/admin/api-keys')
+    expect(response.ok()).toBeTruthy()
+    const keys = await response.json() as Array<{
+      name: string
+      principalType?: string
+      purpose?: string
+      expiresAt?: string
+      allowedModels?: string[]
+      allowedProviders?: string[]
+    }>
+    expect(keys.find((key) => key.name === keyName)).toMatchObject({
+      principalType: 'service_account',
+      purpose: 'Playwright nightly regression automation',
+      allowedModels: ['deepseek-v4-flash'],
+      allowedProviders: ['deepseek'],
+    })
   })
 })
