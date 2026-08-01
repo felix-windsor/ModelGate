@@ -4,6 +4,7 @@ export const BRAND_STORAGE_KEYS = {
   authNotice: 'modelgate_auth_notice',
   returnTo: 'modelgate_return_to',
   mockSession: 'modelgate_mock_session',
+  changeRequest: 'modelgate_change_request_id',
 } as const
 
 export const LEGACY_BRAND_STORAGE_KEYS = {
@@ -12,6 +13,7 @@ export const LEGACY_BRAND_STORAGE_KEYS = {
   authNotice: 'modelport_auth_notice',
   returnTo: 'modelport_return_to',
   mockSession: 'modelport_mock_session',
+  changeRequest: 'modelport_change_request_id',
 } as const
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>

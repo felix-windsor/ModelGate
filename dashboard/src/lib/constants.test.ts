@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { navItemsForRole, ROUTES } from './constants'
+import { NAV_ITEMS, navItemsForRole, ROUTES } from './constants'
 
 describe('navItemsForRole', () => {
   it('does not expose administrator destinations to normal users', () => {
@@ -11,10 +11,14 @@ describe('navItemsForRole', () => {
     expect(paths).not.toContain(ROUTES.USERS)
     expect(paths).not.toContain(ROUTES.QUOTAS)
     expect(paths).not.toContain(ROUTES.MODELS)
+    expect(paths).not.toContain(ROUTES.ENTERPRISE)
+    expect(paths).not.toContain(ROUTES.GOVERNANCE)
     expect(paths).not.toContain(ROUTES.SETTINGS)
   })
 
   it('keeps every destination available to administrators', () => {
-    expect(navItemsForRole('admin')).toHaveLength(7)
+    expect(navItemsForRole('admin')).toHaveLength(NAV_ITEMS.length)
+    expect(navItemsForRole('admin').map((item) => item.path)).toContain(ROUTES.ENTERPRISE)
+    expect(navItemsForRole('admin').map((item) => item.path)).toContain(ROUTES.GOVERNANCE)
   })
 })

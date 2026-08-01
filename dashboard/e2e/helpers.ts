@@ -38,7 +38,7 @@ export async function login(page: Page, env = requireE2EEnv()) {
   await page.locator('#password').fill(env.adminPassword)
   await page.getByRole('button', { name: /^登录$/ }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
-  await expect(page.getByRole('heading', { name: '仪表盘' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '运行概览' })).toBeVisible()
 }
 
 export function csrfHeaders() {

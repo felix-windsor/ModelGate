@@ -1,4 +1,5 @@
 import { clearSessionQueries } from '@/lib/query-client'
+import { BRAND_STORAGE_KEYS, LEGACY_BRAND_STORAGE_KEYS, readMigratedStorage } from '@/lib/brand-storage'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -22,6 +23,16 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   if (!['GET', 'HEAD'].includes(method) && !headers.has('X-ModelGate-CSRF')) {
     headers.set('X-ModelGate-CSRF', '1')
+  }
+  if (!['GET', 'HEAD'].includes(method) && !headers.has('X-ModelGate-Change-Request-Id')) {
+    const approvedChange = typeof window === 'undefined'
+      ? ''
+      : readMigratedStorage(
+          window.sessionStorage,
+          BRAND_STORAGE_KEYS.changeRequest,
+          LEGACY_BRAND_STORAGE_KEYS.changeRequest,
+        )?.trim() || ''
+    if (approvedChange) headers.set('X-ModelGate-Change-Request-Id', approvedChange)
   }
 
   const response = await fetch(`${BASE_URL}${path}`, {

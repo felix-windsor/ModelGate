@@ -12,6 +12,8 @@ import {
   Boxes,
   ScrollText,
   Settings,
+  ShieldCheck,
+  Scale,
   ChevronLeft,
   ChevronRight,
   X,
@@ -30,6 +32,8 @@ const iconMap: Record<string, React.ElementType> = {
   Boxes,
   ScrollText,
   Settings,
+  ShieldCheck,
+  Scale,
 }
 
 interface SidebarProps {
