@@ -16,7 +16,7 @@ test.describe('request logs', () => {
     })
     await page.goto('/logs')
     await defaultRangeResponse
-    await expect(page.getByRole('heading', { name: '请求日志' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '请求与延迟' })).toBeVisible()
     await expect(page.getByRole('button', { name: '最近 24 小时' })).toHaveAttribute('aria-pressed', 'true')
 
     await Promise.all([
@@ -61,7 +61,7 @@ test.describe('request logs', () => {
     await seedFailedGatewayRequest(page)
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/logs')
-    await expect(page.getByRole('heading', { name: '请求日志' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '请求与延迟' })).toBeVisible()
 
     const detailButton = page.getByRole('button', { name: /查看 .* 请求详情/ }).first()
     await expect(detailButton).toBeVisible()
@@ -85,7 +85,7 @@ test.describe('request logs', () => {
     await seedFailedGatewayRequest(page)
     await page.setViewportSize({ width: 2048, height: 960 })
     await page.goto('/logs')
-    await expect(page.getByRole('heading', { name: '请求日志' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '请求与延迟' })).toBeVisible()
 
     const headerGrid = page.getByTestId('logs-table-header-grid')
     await expect(headerGrid).toBeVisible()

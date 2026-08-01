@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { cleanupE2EUsers, csrfHeaders, login, requireE2EEnv } from './helpers'
 
-test.describe('users and API keys', () => {
+test.describe('users and client keys', () => {
   test.beforeEach(async ({ page }) => {
     await login(page, requireE2EEnv())
     await cleanupE2EUsers(page)
@@ -11,7 +11,7 @@ test.describe('users and API keys', () => {
     await cleanupE2EUsers(page)
   })
 
-  test('admin can see, edit, and clean up a user and API key', async ({ page }) => {
+  test('admin can see, edit, and clean up a user and client key', async ({ page }) => {
     const suffix = Date.now()
     const username = `e2e_user_${suffix}`
     const email = `${username}@modelport.local`
@@ -94,7 +94,7 @@ test.describe('users and API keys', () => {
 
     await page.goto('/api-keys')
     await page.getByRole('button', { name: '创建密钥' }).click()
-    const dialog = page.getByRole('dialog', { name: '创建 API 密钥' })
+    const dialog = page.getByRole('dialog', { name: '创建客户端密钥' })
     await dialog.locator('#create-key-user').click()
     await page.getByRole('option', { name: new RegExp(username) }).click()
     await dialog.getByLabel('名称').fill(`e2e_reveal_key_${suffix}`)

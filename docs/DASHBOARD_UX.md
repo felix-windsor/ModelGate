@@ -108,6 +108,8 @@ healthy.
 - In Chinese UI, call the issued secret **客户端密钥** and upstream references
   **Provider 凭证**. In protocol examples, `API key` remains acceptable when it
   names the Anthropic SDK field rather than the product object.
+- The workspace title is **客户端密钥**; user dialogs, empty states, accessible
+  labels, and destructive confirmations use the same product term.
 - Call the issued secret a **client API key** and upstream references
   **Provider credentials**.
 - The full client secret appears once. The user must explicitly acknowledge that
@@ -134,6 +136,9 @@ healthy.
 
 ### Requests
 
+- The workspace title is **请求与延迟**. Protocol, traffic class, Tool Use,
+  latency, and cost provenance remain visible evidence rather than decorative
+  summary fields.
 - Text filters are actually debounced. Time shortcuts write local
   `datetime-local` values without a UTC offset shift.
 - Filters, page, and page size are encoded in the URL. Time bounds use epoch

@@ -14,19 +14,19 @@ export function modelPortEnv(): ModelPortE2EEnv {
   const fileEnv = readEnvFile(process.env.MODELPORT_ENV_FILE || path.resolve(process.cwd(), '..', '.env'))
   const env = { ...fileEnv, ...process.env }
   return {
-    adminUsername: env.MODELPORT_ADMIN_USERNAME || 'admin',
-    adminPassword: env.MODELPORT_ADMIN_PASSWORD || '',
-    authToken: env.MODELPORT_AUTH_TOKEN || env.ANTHROPIC_AUTH_TOKEN || '',
+    adminUsername: env.MODELGATE_ADMIN_USERNAME || env.MODELPORT_ADMIN_USERNAME || 'admin',
+    adminPassword: env.MODELGATE_ADMIN_PASSWORD || env.MODELPORT_ADMIN_PASSWORD || '',
+    authToken: env.MODELGATE_AUTH_TOKEN || env.MODELPORT_AUTH_TOKEN || env.ANTHROPIC_AUTH_TOKEN || '',
   }
 }
 
 export function requireE2EEnv(): ModelPortE2EEnv {
   const env = modelPortEnv()
   if (!env.adminPassword) {
-    throw new Error('MODELPORT_ADMIN_PASSWORD is required for dashboard E2E tests')
+    throw new Error('MODELGATE_ADMIN_PASSWORD or MODELPORT_ADMIN_PASSWORD is required for dashboard E2E tests')
   }
   if (!env.authToken) {
-    throw new Error('MODELPORT_AUTH_TOKEN or ANTHROPIC_AUTH_TOKEN is required for dashboard E2E tests')
+    throw new Error('MODELGATE_AUTH_TOKEN, MODELPORT_AUTH_TOKEN, or ANTHROPIC_AUTH_TOKEN is required for dashboard E2E tests')
   }
   return env
 }
@@ -37,7 +37,7 @@ export async function login(page: Page, env = requireE2EEnv()) {
   await page.locator('#password').fill(env.adminPassword)
   await page.getByRole('button', { name: /^登录$/ }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
-  await expect(page.getByRole('heading', { name: '仪表盘' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '运行概览' })).toBeVisible()
 }
 
 export async function seedFailedGatewayRequest(page: Page, env = requireE2EEnv()) {
@@ -55,7 +55,7 @@ export async function seedFailedGatewayRequest(page: Page, env = requireE2EEnv()
 }
 
 export function csrfHeaders() {
-  return { 'X-ModelPort-CSRF': '1' }
+  return { 'X-ModelGate-CSRF': '1' }
 }
 
 export function dateTimeLocal(timestamp: number): string {
