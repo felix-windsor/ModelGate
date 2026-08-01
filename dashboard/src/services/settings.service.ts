@@ -1,4 +1,4 @@
-import type { AuditEventsResponse, BackupExport, ConfigReloadResult, SystemSettings } from '@/types'
+import type { AuditEventsResponse, BackupExport, ConfigReloadResult, SmartRouterStatus, SystemSettings } from '@/types'
 import { api } from '@/lib/api-client'
 import { isMockMode, mockDelay } from '@/lib/mock-mode'
 import { mockProviders, mockSettings } from '@/mock'
@@ -8,6 +8,30 @@ let mockSettingsStore = mockSettings
 export const settingsService = {
   getSettings: (): Promise<SystemSettings> =>
     isMockMode ? mockDelay(mockSettingsStore) : api.get('/admin/settings'),
+
+  getRouterStatus: (): Promise<SmartRouterStatus> => {
+    if (!isMockMode) return api.get('/admin/router/status')
+    return mockDelay({
+      ...mockSettingsStore.smartRouting,
+      groups: [{
+        id: 'general',
+        aliases: ['modelport-auto'],
+        defaultProfile: mockSettingsStore.smartRouting.defaultProfile,
+        candidateCount: mockSettingsStore.smartRouting.candidateCount,
+      }],
+      decisionsTotal: 42,
+      activeDecisionsTotal: 0,
+      shadowDecisionsTotal: 42,
+      staticDecisionsTotal: 0,
+      shadowDisagreementsTotal: 7,
+      selectedByCandidate: { 'deepseek:deepseek-v4-pro': 42 },
+      recommendedByCandidate: {
+        'deepseek:deepseek-v4-pro': 35,
+        'deepseek:deepseek-v4-flash': 7,
+      },
+      outcomes: [],
+    }, 180)
+  },
 
   updateSettings: (settings: Partial<SystemSettings>): Promise<SystemSettings> => {
     if (!isMockMode) return api.put('/admin/settings', settings)
@@ -25,6 +49,21 @@ export const settingsService = {
       gateway: {
         ...mockSettingsStore.gateway,
         defaultProvider: providerId,
+      },
+    }
+    await mockDelay(undefined)
+  },
+
+  updateProviderOrder: async (providerOrder: string[]): Promise<void> => {
+    if (!isMockMode) {
+      await api.put('/admin/settings', { gateway: { providerOrder } })
+      return
+    }
+    mockSettingsStore = {
+      ...mockSettingsStore,
+      gateway: {
+        ...mockSettingsStore.gateway,
+        providerOrder,
       },
     }
     await mockDelay(undefined)
@@ -101,7 +140,7 @@ export const settingsService = {
     if (!isMockMode) return api.post('/admin/backup')
     return mockDelay({
       schemaVersion: 1,
-      service: 'model-gate',
+      service: 'model-port',
       generatedAt: Date.now().toString(),
       containsSecrets: false,
       containsPersonalData: true,

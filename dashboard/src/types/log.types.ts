@@ -2,16 +2,21 @@ import type { ProviderProtocol } from './model.types'
 
 export type RequestStatus = 'success' | 'error' | 'timeout'
 export type StreamMode = 'stream' | 'non-stream'
+export type ToolUseMode = 'requested' | 'not-requested'
+export type TrafficClass = 'business' | 'synthetic' | 'diagnostic'
 
 export interface RequestLog {
   id: string
   requestId?: string | null
+  attemptId?: string | null
   timestamp: string
   userId: string
   username: string
   apiKeyId?: string | null
   apiKeyName?: string | null
   apiKeyGroup?: string | null
+  teamId?: string | null
+  teamName?: string | null
   tokenName?: string | null
   group?: string | null
   channelId?: string
@@ -20,10 +25,15 @@ export interface RequestLog {
   resolvedModel: string
   provider: string
   protocol: ProviderProtocol
+  clientProtocol?: 'anthropic-messages' | 'openai-chat-completions'
+  toolUseRequested?: boolean
+  trafficClass?: TrafficClass
+  toolOutcome?: 'not_requested' | 'continuation_tool_called' | 'tool_called' | 'final_answer' | 'answered_without_tool' | 'completed_unobserved' | 'client_cancelled' | 'timeout' | 'protocol_error' | 'upstream_or_delivery_error'
   requestType?: 'consume' | 'error'
   stream: StreamMode
   status: RequestStatus
   statusCode: number
+  terminalReason?: string
   inputTokens: number
   outputTokens: number
   cacheWriteTokens?: number
@@ -64,6 +74,8 @@ export interface LogFilters {
   username?: string
   status?: RequestStatus
   stream?: StreamMode
+  toolUse?: ToolUseMode
+  trafficClass?: TrafficClass
   dateFrom?: string
   dateTo?: string
   search?: string
@@ -72,12 +84,18 @@ export interface LogFilters {
 export interface LogSummary {
   totalRequests: number
   successRequests: number
+  toolUseRequests?: number
+  toolUseSuccessRequests?: number
   totalInputTokens: number
   totalOutputTokens: number
   totalCacheWriteTokens: number
   totalCacheReadTokens: number
   totalTokens: number
   totalCostEstimate: number
+  latencyP95Ms?: number
+  latencySampleCount?: number
+  firstByteLatencyP95Ms?: number
+  firstByteLatencySampleCount?: number
   rpm: number
   tpm: number
 }

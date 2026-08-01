@@ -3,6 +3,7 @@ import {
   useProviders,
   useAliases,
   useBulkToggleModels,
+  useCheckProviderBalance,
   useCreateAlias,
   useCreateProvider,
   useCreateProviderCredential,
@@ -16,6 +17,7 @@ import {
   useToggleModel,
   useUpdateDefaultModel,
   useUpdateDefaultProvider,
+  useUpdateProviderOrder,
   useUpdateProvider,
   useUpdateProviderCredential,
   useUpdateProviderCredentialPoolMode,
@@ -87,8 +89,11 @@ import {
   validateProviderForm,
   type ProviderReadinessLevel,
 } from '@/features/models/operator-state'
+import { moveProviderInOrder, normalizeProviderOrder, type ProviderOrderDirection } from '@/features/models/provider-order'
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -108,6 +113,7 @@ import {
   Search,
   Settings,
   Trash2,
+  WalletCards,
 } from 'lucide-react'
 import type {
   FidelityMode,
@@ -116,8 +122,10 @@ import type {
   ProviderCredential,
   ProviderCredentialPoolMode,
   ProviderDeleteBlocked,
+  ProviderOnlineBalance,
   ProviderProtocol,
   ToolStreamingArguments,
+  ToolResponseValidation,
 } from '@/types'
 
 interface ModelChannel {
@@ -155,6 +163,7 @@ export function ModelsPage() {
   const createAlias = useCreateAlias()
   const deleteAlias = useDeleteAlias()
   const discoverModels = useDiscoverProviderModels()
+  const checkProviderBalance = useCheckProviderBalance()
   const createProvider = useCreateProvider()
   const updateProvider = useUpdateProvider()
   const setProviderDisabled = useSetProviderDisabled()
@@ -168,10 +177,13 @@ export function ModelsPage() {
   const bulkToggleModels = useBulkToggleModels()
   const updateDefaultModel = useUpdateDefaultModel()
   const updateDefault = useUpdateDefaultProvider()
+  const updateProviderOrder = useUpdateProviderOrder()
 
   const [expandedProvider, setExpandedProvider] = useState<string | null>(null)
   const [expandedModel, setExpandedModel] = useState<string | null>(null)
   const [discoveringProvider, setDiscoveringProvider] = useState<string | null>(null)
+  const [checkingBalanceProvider, setCheckingBalanceProvider] = useState<string | null>(null)
+  const [onlineBalances, setOnlineBalances] = useState<Record<string, ProviderOnlineBalance>>({})
   const [showAliasDialog, setShowAliasDialog] = useState(false)
   const [showProviderDialog, setShowProviderDialog] = useState(false)
   const [aliasSubmitAttempted, setAliasSubmitAttempted] = useState(false)
@@ -202,8 +214,19 @@ export function ModelsPage() {
   } | null>(null)
 
   const configuredProviderIds = useMemo(() => new Set(providers.map((provider) => provider.id)), [providers])
-  const activeProviders = providers.filter((provider) => provider.status === 'active')
   const defaultProvider = settings?.gateway.defaultProvider.trim() ?? ''
+  const providerOrder = useMemo(
+    () => normalizeProviderOrder(settings?.gateway.providerOrder, providers.map((provider) => provider.id)),
+    [providers, settings?.gateway.providerOrder],
+  )
+  const orderedProviders = useMemo(() => {
+    const providersById = new Map(providers.map((provider) => [provider.id, provider]))
+    return providerOrder.flatMap((providerId) => {
+      const provider = providersById.get(providerId)
+      return provider ? [provider] : []
+    })
+  }, [providerOrder, providers])
+  const activeProviders = orderedProviders.filter((provider) => provider.status === 'active')
   const rechargeProviders = useMemo(() => providers.filter(providerNeedsRecharge), [providers])
   const degradedProviders = useMemo(() => providers.filter(providerIsDegraded), [providers])
   const filteredProviders = useMemo(() => providers.filter((provider) => {
@@ -235,7 +258,7 @@ export function ModelsPage() {
   const modelRows = useMemo<ModelRow[]>(() => {
     const rows = new Map<string, ModelChannel[]>()
 
-    providers.forEach((provider, priority) => {
+    orderedProviders.forEach((provider, priority) => {
       provider.models.forEach((model) => {
         const channels = rows.get(model) || []
         channels.push({
@@ -259,7 +282,7 @@ export function ModelsPage() {
         }
       })
       .sort((a, b) => a.family.localeCompare(b.family) || a.model.localeCompare(b.model))
-  }, [providers])
+  }, [orderedProviders])
 
   const filteredModelRows = useMemo(() => modelRows.filter((row) => {
     const haystack = [
@@ -325,6 +348,18 @@ export function ModelsPage() {
       onSettled: () => setDiscoveringProvider(null),
       onSuccess: (result) => toast.success(`已发现 ${result.modelCount} 个模型`),
       onError: (error) => toast.error(error instanceof Error ? error.message : '发现模型失败'),
+    })
+  }
+
+  const handleCheckProviderBalance = (providerId: string) => {
+    setCheckingBalanceProvider(providerId)
+    checkProviderBalance.mutate(providerId, {
+      onSettled: () => setCheckingBalanceProvider(null),
+      onSuccess: (balance) => {
+        setOnlineBalances((current) => ({ ...current, [providerId]: balance }))
+        toast.success(balance.isAvailable ? 'DeepSeek 线上余额可用' : 'DeepSeek 线上余额不足')
+      },
+      onError: (error) => toast.error(error instanceof Error ? error.message : '查询线上余额失败'),
     })
   }
 
@@ -515,6 +550,14 @@ export function ModelsPage() {
     })
   }
 
+  const handleMoveProvider = (provider: Provider, direction: ProviderOrderDirection) => {
+    const nextOrder = moveProviderInOrder(providerOrder, provider.id, direction)
+    updateProviderOrder.mutate(nextOrder, {
+      onSuccess: () => toast.success(`${providerDisplayTitle(provider)} 已${direction === 'up' ? '上移' : '下移'}，路由顺序已生效`),
+      onError: (error) => toast.error(error instanceof Error ? error.message : '更新 Provider 路由顺序失败'),
+    })
+  }
+
   const handleModelPageChange = (page: number) => {
     setModelPage(Math.min(Math.max(page, 1), modelWindow.totalPages))
     setExpandedModel(null)
@@ -644,7 +687,7 @@ export function ModelsPage() {
               <Input
                 className="pl-8"
                 aria-label="搜索模型、Provider 或渠道"
-                placeholder="搜索模型、供应商或渠道..."
+                placeholder="搜索模型、Provider 或渠道..."
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
@@ -679,7 +722,7 @@ export function ModelsPage() {
                     <TableHead>模型</TableHead>
                     <TableHead>系列</TableHead>
                     <TableHead>首选渠道（配置）</TableHead>
-                    <TableHead className="text-center">供应商</TableHead>
+                    <TableHead className="text-center">Provider</TableHead>
                     <TableHead className="text-right">路由</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -892,7 +935,10 @@ export function ModelsPage() {
                 expanded={expandedProvider === provider.id}
                 className={expandedProvider === provider.id ? 'md:col-span-2 xl:col-span-3' : undefined}
                 discovering={discoveringProvider === provider.id && discoverModels.isPending}
+                checkingBalance={checkingBalanceProvider === provider.id && checkProviderBalance.isPending}
+                onlineBalance={onlineBalances[provider.id]}
                 onDiscover={() => handleDiscoverModels(provider.id)}
+                onCheckBalance={() => handleCheckProviderBalance(provider.id)}
                 onToggleList={() => setExpandedProvider(expandedProvider === provider.id ? null : provider.id)}
                 onEdit={() => openEditProviderDialog(provider)}
                 onToggleProvider={() => handleSetProviderDisabled(provider)}
@@ -1118,9 +1164,9 @@ export function ModelsPage() {
           ) : (
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
+              <CardTitle className="flex items-center gap-2 text-base" role="heading" aria-level={2}>
                 <Settings className="h-4 w-4" />
-                默认提供商
+                默认路由策略
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -1146,19 +1192,62 @@ export function ModelsPage() {
               </div>
 
               <div className="space-y-2">
-                <div>
-                  <Label>Provider 解析顺序</Label>
-                  <p className="mt-1 text-xs text-muted-foreground">此处仅展示当前有效顺序；请通过部署配置或设置 API 调整，不支持拖拽。</p>
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <Label>Provider 解析顺序</Label>
+                    <p className="mt-1 text-xs text-muted-foreground">同名模型从上到下匹配可用 Provider；调整后立即保存并参与新请求路由。</p>
+                  </div>
+                  <span className="shrink-0 text-xs text-muted-foreground" aria-live="polite">
+                    {updateProviderOrder.isPending ? '正在保存…' : `${orderedProviders.length} 个 Provider`}
+                  </span>
                 </div>
-                <div className="space-y-1">
-                  {providers.map((provider, index) => (
-                    <div key={provider.id} className="flex items-center gap-3 rounded-md border px-3 py-2">
-                      <span className="w-6 text-sm text-muted-foreground">{index + 1}</span>
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{providerDisplayTitle(provider)}</span>
+                {orderedProviders.length > 0 ? <div className="divide-y border-y">
+                  {orderedProviders.map((provider, index) => (
+                    <div key={provider.id} className="flex min-h-14 items-center gap-3 py-2">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground" aria-label={`优先级 ${index + 1}`}>
+                        {index + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-medium">{providerDisplayTitle(provider)}</span>
+                          {index === 0 && <Badge variant="secondary" className="text-[10px]">最高优先级</Badge>}
+                          {provider.id === defaultProvider && <Badge variant="outline" className="text-[10px]">默认</Badge>}
+                        </div>
+                        <p className="truncate font-mono text-xs text-muted-foreground">{provider.id}</p>
+                      </div>
                       <StatusBadge status={provider.status} />
+                      <div className="flex shrink-0 items-center gap-1" aria-label={`${providerDisplayTitle(provider)} 排序操作`}>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          disabled={!canManage || updateProviderOrder.isPending || index === 0}
+                          onClick={() => handleMoveProvider(provider, 'up')}
+                          aria-label={`上移 ${providerDisplayTitle(provider)}`}
+                          title="提高路由优先级"
+                        >
+                          <ArrowUp className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          disabled={!canManage || updateProviderOrder.isPending || index === orderedProviders.length - 1}
+                          onClick={() => handleMoveProvider(provider, 'down')}
+                          aria-label={`下移 ${providerDisplayTitle(provider)}`}
+                          title="降低路由优先级"
+                        >
+                          <ArrowDown className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
                   ))}
-                </div>
+                </div> : (
+                  <p className="border-y py-5 text-center text-sm text-muted-foreground">暂无可排序的 Provider</p>
+                )}
+                {!canManage && <p className="text-xs text-muted-foreground">当前账号为只读角色，只有管理员可以调整路由优先级。</p>}
               </div>
             </CardContent>
           </Card>
@@ -1244,7 +1333,7 @@ export function ModelsPage() {
                   placeholder="例如: 第三方 · OpenAI"
                 />
               </Field>
-              <Field label="上游协议" description="选择上游实际实现的协议；客户端入口始终保持 Anthropic Messages 契约。" required>
+              <Field label="上游协议" description="选择上游实际实现的协议；网关会从 Anthropic Messages 或 OpenAI Chat 入口归一化后适配。" required>
                 <Select
                   value={providerForm.protocol}
                   onValueChange={(value) => {
@@ -1357,6 +1446,18 @@ export function ModelsPage() {
                     <SelectItem value="delta">delta</SelectItem>
                     <SelectItem value="cumulative">cumulative</SelectItem>
                     <SelectItem value="best_effort">best_effort</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Tool Use 响应校验" description="strict 会拒绝未声明工具、非法参数以及违反 tool_choice 的响应。">
+                <Select
+                  value={providerForm.toolResponseValidation}
+                  onValueChange={(value) => setProviderForm({ ...providerForm, toolResponseValidation: value as ToolResponseValidation })}
+                >
+                  <SelectTrigger aria-label="Tool Use 响应校验"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="best_effort">best_effort</SelectItem>
+                    <SelectItem value="strict">strict</SelectItem>
                   </SelectContent>
                 </Select>
               </Field>
@@ -1845,7 +1946,10 @@ function ProviderCard({
   expanded,
   className,
   discovering,
+  checkingBalance,
+  onlineBalance,
   onDiscover,
+  onCheckBalance,
   onToggleList,
   onEdit,
   onToggleProvider,
@@ -1871,7 +1975,10 @@ function ProviderCard({
   expanded: boolean
   className?: string
   discovering: boolean
+  checkingBalance: boolean
+  onlineBalance?: ProviderOnlineBalance
   onDiscover: () => void
+  onCheckBalance: () => void
   onToggleList: () => void
   onEdit: () => void
   onToggleProvider: () => void
@@ -2011,6 +2118,54 @@ function ProviderCard({
               </Button>}
             </div>
           </div>
+          {provider.id === 'deepseek' && canManage && (
+            <div className="mb-3 rounded-md border bg-background/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium">DeepSeek 线上余额</p>
+                    {onlineBalance && (
+                      <Badge variant={onlineBalance.isAvailable ? 'success' : 'destructive'}>
+                        {onlineBalance.isAvailable ? '可调用' : '余额不足'}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    实时只读查询；充值、退款与账单以 DeepSeek 控制台为准。
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onCheckBalance}
+                  disabled={checkingBalance || !credentialReady}
+                >
+                  {checkingBalance
+                    ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    : <WalletCards className="mr-2 h-4 w-4" />}
+                  {checkingBalance ? '查询中' : '查询余额'}
+                </Button>
+              </div>
+              {onlineBalance && (
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {onlineBalance.balanceInfos.map((balance) => (
+                    <div key={balance.currency} className="rounded-md bg-muted/40 px-3 py-2 text-xs">
+                      <p className="text-muted-foreground">{balance.currency} 可用总额</p>
+                      <p className="mt-1 font-mono text-base font-semibold text-foreground">
+                        {balance.totalBalance} {balance.currency}
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        赠金 {balance.grantedBalance} · 充值 {balance.toppedUpBalance}
+                      </p>
+                    </div>
+                  ))}
+                  <p className="self-end text-xs text-muted-foreground">
+                    最近查询：{formatRelativeTime(onlineBalance.checkedAt)}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
           {credentials.length === 0 ? (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Badge variant={credentialReady ? 'success' : 'destructive'}>

@@ -31,6 +31,14 @@ export const mockSettings: SystemSettings = {
       'custom',
     ],
   },
+  smartRouting: {
+    mode: 'shadow',
+    defaultProfile: 'balanced',
+    policyVersion: 'builtin-v1',
+    activationPercent: 0,
+    groupCount: 1,
+    candidateCount: 2,
+  },
   rateLimits: {
     maxConcurrentRequests: 64,
     maxRequestBodyBytes: 33554432,
@@ -39,6 +47,8 @@ export const mockSettings: SystemSettings = {
   },
   runtime: {
     apiEndpoint: 'http://127.0.0.1:17878/v1/messages',
+    anthropicEndpoint: 'http://127.0.0.1:17878/v1/messages',
+    openaiEndpoint: 'http://127.0.0.1:17878/v1/chat/completions',
     modelsEndpoint: 'http://127.0.0.1:17878/v1/models',
     adminEndpoint: 'http://127.0.0.1:17878/admin',
     controlDataPath: '/home/user/.modelgate/control-plane.json',

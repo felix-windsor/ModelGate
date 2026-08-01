@@ -1,4 +1,4 @@
-import type { LogFilters, RequestLog, RequestStatus, StreamMode } from '@/types'
+import type { LogFilters, RequestLog, RequestStatus, StreamMode, ToolUseMode } from '@/types'
 
 // ── Display helpers ──────────────────────────────────────────────
 
@@ -53,10 +53,25 @@ export function protocolLabel(value?: string): string {
   return value || 'default'
 }
 
+export function clientProtocolLabel(value?: RequestLog['clientProtocol']): string {
+  if (value === 'openai-chat-completions') return 'OpenAI Chat Completions'
+  if (value === 'anthropic-messages') return 'Anthropic Messages'
+  return '客户端协议未记录'
+}
+
 export function billingModeLabel(value?: string): string {
   if (value === 'upstream-returned') return '上游返回'
+  if (value === 'upstream-returned+tool-repair') return '上游返回（含工具修复）'
+  if (value === 'mixed-attempts') return '多次尝试（上游用量与本地估算）'
+  if (value === 'local-estimate+retry') return '多次尝试（本地估算）'
   if (value === 'metrics-fallback') return '进程指标回退'
   return value || '本地估算'
+}
+
+export function trafficClassLabel(value?: RequestLog['trafficClass']): string {
+  if (value === 'synthetic') return '合成测试'
+  if (value === 'diagnostic') return '诊断'
+  return '业务'
 }
 
 // ── Parsing helpers ──────────────────────────────────────────────
@@ -127,20 +142,35 @@ export function toLocalDateTimeInput(timestamp: number): string {
 
 const LOG_STATUSES = new Set<RequestStatus>(['success', 'error', 'timeout'])
 const STREAM_MODES = new Set<StreamMode>(['stream', 'non-stream'])
+const TOOL_USE_MODES = new Set<ToolUseMode>(['requested', 'not-requested'])
+const TRAFFIC_CLASSES = new Set(['business', 'synthetic', 'diagnostic'])
 const LOG_PAGE_SIZES = new Set([20, 50, 100, 200])
 
-export function logViewStateFromSearchParams(params: URLSearchParams): {
+export function logViewStateFromSearchParams(
+  params: URLSearchParams,
+  nowMs = Date.now(),
+): {
   filters: LogFilters
   page: number
   pageSize: number
 } {
   const status = params.get('status') as RequestStatus | null
   const stream = params.get('stream') as StreamMode | null
+  const toolUse = params.get('toolUse') as ToolUseMode | null
+  const trafficClass = params.get('trafficClass')
   const page = positiveInteger(params.get('page')) ?? 1
   const requestedPageSize = positiveInteger(params.get('pageSize')) ?? 50
+  const hasExplicitDateRange = params.has('dateFrom') || params.has('dateTo')
+  const dateRange = hasExplicitDateRange
+    ? {
+        dateFrom: dateParamToLocalInput(params.get('dateFrom')),
+        dateTo: dateParamToLocalInput(params.get('dateTo')),
+      }
+    : timeRangeToDates('24h', nowMs)
 
   return {
     filters: compactFilters({
+      ...dateRange,
       search: params.get('search') || undefined,
       provider: params.get('provider') || undefined,
       model: params.get('model') || undefined,
@@ -150,8 +180,10 @@ export function logViewStateFromSearchParams(params: URLSearchParams): {
       group: params.get('group') || undefined,
       status: status && LOG_STATUSES.has(status) ? status : undefined,
       stream: stream && STREAM_MODES.has(stream) ? stream : undefined,
-      dateFrom: dateParamToLocalInput(params.get('dateFrom')),
-      dateTo: dateParamToLocalInput(params.get('dateTo')),
+      toolUse: toolUse && TOOL_USE_MODES.has(toolUse) ? toolUse : undefined,
+      trafficClass: trafficClass && TRAFFIC_CLASSES.has(trafficClass)
+        ? trafficClass as LogFilters['trafficClass']
+        : undefined,
     }),
     page,
     pageSize: LOG_PAGE_SIZES.has(requestedPageSize) ? requestedPageSize : 50,
@@ -174,6 +206,8 @@ export function logViewSearchParams(filters: LogFilters, page: number, pageSize:
   append('group', filters.group)
   append('status', filters.status)
   append('stream', filters.stream)
+  append('toolUse', filters.toolUse)
+  append('trafficClass', filters.trafficClass)
   appendDateParam(params, 'dateFrom', filters.dateFrom)
   appendDateParam(params, 'dateTo', filters.dateTo)
   if (page > 1) params.set('page', String(Math.trunc(page)))
