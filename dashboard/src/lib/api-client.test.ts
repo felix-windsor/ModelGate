@@ -32,6 +32,26 @@ describe('api client', () => {
     expect(headers.get('X-ModelGate-CSRF')).toBe('1')
   })
 
+  it('migrates the selected approval while preserving the backend header contract', async () => {
+    const values = new Map([['modelport_change_request_id', 'chg_approved']])
+    vi.stubGlobal('window', {
+      sessionStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+    })
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await api.post('/admin/governance/apply', {})
+
+    const [, options] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(new Headers(options.headers).get('X-ModelPort-Change-Request-Id')).toBe('chg_approved')
+    expect(values.get('modelgate_change_request_id')).toBe('chg_approved')
+    expect(values.has('modelport_change_request_id')).toBe(false)
+  })
+
   it('preserves valid falsy JSON request bodies', async () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
@@ -82,8 +102,8 @@ describe('api client', () => {
     await expect(api.get('/admin/logs')).rejects.toMatchObject({ status: 401 })
 
     expect(queryClient.getQueryData(['private', 'logs'])).toBeUndefined()
-    expect(values.get('modelport_return_to')).toBe('/logs?status=error#request')
-    expect(values.get('modelport_auth_notice')).toContain('会话已过期')
+    expect(values.get('modelgate_return_to')).toBe('/logs?status=error#request')
+    expect(values.get('modelgate_auth_notice')).toContain('会话已过期')
     expect(windowMock.location.href).toBe('/login')
   })
 })

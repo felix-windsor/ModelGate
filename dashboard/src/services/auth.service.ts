@@ -2,6 +2,7 @@ import type { User } from '@/types'
 import { api } from '@/lib/api-client'
 import { isMockMode, mockDelay } from '@/lib/mock-mode'
 import { mockUsers } from '@/mock'
+import { BRAND_STORAGE_KEYS, LEGACY_BRAND_STORAGE_KEYS, readMigratedStorage } from '@/lib/brand-storage'
 
 interface LoginResponse {
   user: User
@@ -26,7 +27,7 @@ const MOCK_AUTH_METHODS: AuthMethods = {
   },
 }
 
-const MOCK_SESSION_KEY = 'modelport_mock_session'
+const MOCK_SESSION_KEY = BRAND_STORAGE_KEYS.mockSession
 
 export const authService = {
   getMethods: (): Promise<AuthMethods> => {
@@ -63,7 +64,11 @@ export const authService = {
 
   getCurrentUser: (): Promise<User> => {
     if (!isMockMode) return api.get('/admin/auth/me')
-    const userId = window.localStorage.getItem(MOCK_SESSION_KEY)
+    const userId = readMigratedStorage(
+      window.localStorage,
+      MOCK_SESSION_KEY,
+      LEGACY_BRAND_STORAGE_KEYS.mockSession,
+    )
     const user = mockUsers.find((item) => item.id === userId)
     if (!user) return Promise.reject(new Error('Unauthorized'))
     return mockDelay(user)

@@ -15,6 +15,7 @@ import {
   useGovernance,
 } from '@/hooks/use-governance'
 import type { GovernanceChangeRequest } from '@/types'
+import { BRAND_STORAGE_KEYS, LEGACY_BRAND_STORAGE_KEYS, readMigratedStorage } from '@/lib/brand-storage'
 
 const ACTIONS = [
   ['project_policy.upsert', '项目路由策略'],
@@ -63,7 +64,11 @@ export function GovernancePage() {
   const [reason, setReason] = useState('')
   const [payloadText, setPayloadText] = useState(() => formatTemplate(ACTIONS[0][0]))
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
-  const [selectedChangeId, setSelectedChangeId] = useState(() => window.sessionStorage.getItem('modelport_change_request_id') || '')
+  const [selectedChangeId, setSelectedChangeId] = useState(() => readMigratedStorage(
+    window.sessionStorage,
+    BRAND_STORAGE_KEYS.changeRequest,
+    LEGACY_BRAND_STORAGE_KEYS.changeRequest,
+  ) || '')
 
   const actionLabels = useMemo(() => new Map(ACTIONS), [])
 
@@ -125,7 +130,7 @@ export function GovernancePage() {
 
       <div className="grid gap-4 md:grid-cols-4">
         <Metric title="治理存储" value={data.ready ? '就绪' : '降级'} detail="审批状态持久化" icon={data.ready ? CheckCircle2 : AlertTriangle} />
-        <Metric title="本地执行" value={`${scheduler.running} / 1`} detail="单 ModelPort 执行槽" icon={ShieldCheck} />
+        <Metric title="本地执行" value={`${scheduler.running} / 1`} detail="单 ModelGate 执行槽" icon={ShieldCheck} />
         <Metric title="交互队列" value={`${scheduler.interactiveQueued} / ${scheduler.limits.globalInteractiveQueue}`} detail="全局本地队列" icon={Clock3} />
         <Metric title="后台队列" value={`${scheduler.batchQueued} / ${scheduler.limits.globalBatchQueue}`} detail="独立低优先级" icon={Clock3} />
       </div>
@@ -140,7 +145,7 @@ export function GovernancePage() {
         <div className="flex flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 sm:flex-row sm:items-center sm:justify-between" role="status">
           <span>专用操作已选择审批单 <code>{selectedChangeId}</code>；后续 Dashboard 写请求会自动携带该 ID，服务端仍会校验动作、目标与载荷摘要。</span>
           <Button size="sm" variant="outline" onClick={() => {
-            window.sessionStorage.removeItem('modelport_change_request_id')
+            window.sessionStorage.removeItem(BRAND_STORAGE_KEYS.changeRequest)
             setSelectedChangeId('')
           }}>清除选择</Button>
         </div>
@@ -226,7 +231,7 @@ export function GovernancePage() {
                   )}
                   {change.status === 'approved' && !DIRECT_APPLY_ACTIONS.has(change.action) && (
                     <Button size="sm" variant="outline" onClick={() => {
-                      window.sessionStorage.setItem('modelport_change_request_id', change.id)
+                      window.sessionStorage.setItem(BRAND_STORAGE_KEYS.changeRequest, change.id)
                       setSelectedChangeId(change.id)
                       setNotice({ kind: 'success', text: '已选择审批单；请到对应管理员页面执行载荷完全一致的操作' })
                     }}>用于下一次专用操作</Button>

@@ -1,4 +1,5 @@
-const CHUNK_RELOAD_AT_KEY = 'modelport_chunk_reload_at'
+import { BRAND_STORAGE_KEYS, LEGACY_BRAND_STORAGE_KEYS, readMigratedStorage } from './brand-storage'
+
 const CHUNK_RELOAD_GUARD_MS = 30_000
 
 const CHUNK_LOAD_ERROR_PATTERNS = [
@@ -17,7 +18,7 @@ export function isChunkLoadError(error: unknown): boolean {
 export function reloadWithFreshAssets(): void {
   if (typeof window === 'undefined') return
   const url = new URL(window.location.href)
-  url.searchParams.set('__modelport_reload', Date.now().toString(36))
+  url.searchParams.set('__modelgate_reload', Date.now().toString(36))
   window.location.replace(url.toString())
 }
 
@@ -28,7 +29,11 @@ export function installChunkRecovery(): void {
     const now = Date.now()
     let lastReloadAt = 0
     try {
-      lastReloadAt = Number(window.sessionStorage.getItem(CHUNK_RELOAD_AT_KEY) || 0)
+      lastReloadAt = Number(readMigratedStorage(
+        window.sessionStorage,
+        BRAND_STORAGE_KEYS.chunkReloadAt,
+        LEGACY_BRAND_STORAGE_KEYS.chunkReloadAt,
+      ) || 0)
     } catch {
       // Storage can be unavailable in hardened browser modes; one URL-busted
       // reload still gives the current deployment a chance to recover.
@@ -38,7 +43,7 @@ export function installChunkRecovery(): void {
 
     event.preventDefault()
     try {
-      window.sessionStorage.setItem(CHUNK_RELOAD_AT_KEY, String(now))
+      window.sessionStorage.setItem(BRAND_STORAGE_KEYS.chunkReloadAt, String(now))
     } catch {
       // See the read-side note above.
     }

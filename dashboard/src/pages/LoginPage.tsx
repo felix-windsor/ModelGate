@@ -13,6 +13,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import {
+  BRAND_STORAGE_KEYS,
+  LEGACY_BRAND_STORAGE_KEYS,
+  consumeMigratedStorage,
+  readMigratedStorage,
+} from '@/lib/brand-storage'
+import {
   Eye,
   EyeOff,
   Fingerprint,
@@ -23,9 +29,17 @@ import {
   Zap,
 } from 'lucide-react'
 
-function readSessionValue(key: string): string {
+function readLocalValue(key: string, legacyKey: string): string {
   try {
-    return window.sessionStorage.getItem(key) || ''
+    return readMigratedStorage(window.localStorage, key, legacyKey) || ''
+  } catch {
+    return ''
+  }
+}
+
+function consumeSessionValue(key: string, legacyKey: string): string {
+  try {
+    return consumeMigratedStorage(window.sessionStorage, key, legacyKey)
   } catch {
     return ''
   }
@@ -34,7 +48,10 @@ function readSessionValue(key: string): string {
 export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const [username, setUsername] = useState(() => window.localStorage.getItem('modelport_last_username') || '')
+  const [username, setUsername] = useState(() => readLocalValue(
+    BRAND_STORAGE_KEYS.lastUsername,
+    LEGACY_BRAND_STORAGE_KEYS.lastUsername,
+  ))
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [capsLock, setCapsLock] = useState(false)
@@ -42,8 +59,14 @@ export function LoginPage() {
   const [error, setError] = useState('')
   const [oidcError, setOidcError] = useState(() => oidcErrorMessage(location.search))
   const [authMethods, setAuthMethods] = useState<AuthMethods | null>(null)
-  const [sessionNotice] = useState(() => readSessionValue('modelport_auth_notice'))
-  const [storedReturnTo] = useState(() => readSessionValue('modelport_return_to'))
+  const [sessionNotice] = useState(() => consumeSessionValue(
+    BRAND_STORAGE_KEYS.authNotice,
+    LEGACY_BRAND_STORAGE_KEYS.authNotice,
+  ))
+  const [storedReturnTo] = useState(() => consumeSessionValue(
+    BRAND_STORAGE_KEYS.returnTo,
+    LEGACY_BRAND_STORAGE_KEYS.returnTo,
+  ))
   const login = useAuthStore((s) => s.login)
   const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from
   const locationReturnTo = from?.pathname ? `${from.pathname}${from.search || ''}${from.hash || ''}` : ''
@@ -53,8 +76,8 @@ export function LoginPage() {
 
   useEffect(() => {
     try {
-      window.sessionStorage.removeItem('modelport_auth_notice')
-      window.sessionStorage.removeItem('modelport_return_to')
+      window.sessionStorage.removeItem(BRAND_STORAGE_KEYS.authNotice)
+      window.sessionStorage.removeItem(BRAND_STORAGE_KEYS.returnTo)
     } catch {
       // Session storage can be unavailable in hardened browser contexts.
     }
@@ -106,7 +129,7 @@ export function LoginPage() {
 
     try {
       await login(username.trim(), password)
-      window.localStorage.setItem('modelport_last_username', username.trim())
+      window.localStorage.setItem(BRAND_STORAGE_KEYS.lastUsername, username.trim())
       navigate(returnTo, { replace: true })
     } catch {
       setError('登录失败，请检查用户名或密码')
@@ -138,7 +161,7 @@ export function LoginPage() {
                   <Zap className="h-6 w-6" />
                 </div>
                 <div>
-                  <p className="text-lg font-semibold text-slate-950">ModelPort</p>
+                  <p className="text-lg font-semibold text-slate-950">ModelGate</p>
                   <p className="text-sm text-slate-600">Enterprise AI Gateway</p>
                 </div>
               </div>
@@ -176,7 +199,7 @@ export function LoginPage() {
                 <Zap className="h-5 w-5" />
               </div>
               <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-700">ModelPort Console</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-teal-700">ModelGate Console</p>
                 <h1 className="text-2xl font-semibold tracking-[-0.025em] text-slate-950">登录控制台</h1>
                 <p className="text-sm text-slate-500">使用管理员账户进入企业网关</p>
               </div>

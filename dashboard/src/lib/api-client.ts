@@ -1,7 +1,7 @@
 import { clearSessionQueries } from '@/lib/query-client'
+import { BRAND_STORAGE_KEYS, LEGACY_BRAND_STORAGE_KEYS, readMigratedStorage } from '@/lib/brand-storage'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || ''
-const CHANGE_REQUEST_STORAGE_KEY = 'modelport_change_request_id'
 
 export class ApiError extends Error {
   status: number
@@ -27,7 +27,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (!['GET', 'HEAD'].includes(method) && !headers.has('X-ModelPort-Change-Request-Id')) {
     const approvedChange = typeof window === 'undefined'
       ? ''
-      : window.sessionStorage.getItem(CHANGE_REQUEST_STORAGE_KEY)?.trim() || ''
+      : readMigratedStorage(
+          window.sessionStorage,
+          BRAND_STORAGE_KEYS.changeRequest,
+          LEGACY_BRAND_STORAGE_KEYS.changeRequest,
+        )?.trim() || ''
     if (approvedChange) headers.set('X-ModelPort-Change-Request-Id', approvedChange)
   }
 
@@ -44,9 +48,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     if (window.location.pathname !== '/login') {
       clearSessionQueries()
       try {
-        window.sessionStorage.setItem('modelport_auth_notice', '会话已过期，请重新登录后继续。')
+        window.sessionStorage.setItem(BRAND_STORAGE_KEYS.authNotice, '会话已过期，请重新登录后继续。')
         window.sessionStorage.setItem(
-          'modelport_return_to',
+          BRAND_STORAGE_KEYS.returnTo,
           `${window.location.pathname}${window.location.search}${window.location.hash}`,
         )
       } catch {
