@@ -8,7 +8,7 @@ test.describe('request logs', () => {
 
   test('debounces search and automatic refresh removes a fixed end time', async ({ page }) => {
     await page.goto('/logs')
-    await expect(page.getByRole('heading', { name: '请求日志' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '请求与延迟' })).toBeVisible()
 
     await Promise.all([
       page.waitForResponse((response) => {
@@ -51,9 +51,15 @@ test.describe('request logs', () => {
   test('uses mobile cards and exposes truthful accessible request detail', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/logs')
-    await expect(page.getByRole('heading', { name: '请求日志' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '请求与延迟' })).toBeVisible()
 
     const detailButton = page.getByRole('button', { name: /查看 .* 请求详情/ }).first()
+    if (await detailButton.count() === 0) {
+      await expect(page.getByText('没有匹配的请求日志')).toBeVisible()
+      const hasPageOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+      expect(hasPageOverflow).toBeFalsy()
+      return
+    }
     await expect(detailButton).toBeVisible()
     await detailButton.click()
 

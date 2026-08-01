@@ -13,6 +13,7 @@ export interface ToolUseCapabilities {
   parallelToolCalls: boolean
   streamingArguments: ToolStreamingArguments
   responseValidation?: ToolResponseValidation
+  repairInvalidArguments?: boolean
 }
 
 export interface ModelPricing {

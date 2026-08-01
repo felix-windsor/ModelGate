@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { login, requireE2EEnv } from './helpers'
+import { approvedChangeHeaders, csrfHeaders, login, requireE2EEnv } from './helpers'
 
 test.describe('models', () => {
   test.beforeEach(async ({ page }) => {
@@ -8,12 +8,38 @@ test.describe('models', () => {
 
   test('public model catalog only exposes active configured providers', async ({ page }) => {
     const env = requireE2EEnv()
+    const policy = {
+      organizationId: 'org_local',
+      projectId: 'prj_default',
+      environmentId: 'env_default',
+      maximumMode: 'balanced',
+      defaultClassification: 'public',
+      allowedProviders: ['deepseek'],
+      allowedModels: ['deepseek-v4-flash'],
+      allowedRegions: ['global'],
+      allowedApiVersions: ['anthropic-v1'],
+      cloudEnabled: true,
+    }
+    const approvalHeaders = await approvedChangeHeaders(page, {
+      action: 'project_policy.upsert',
+      target: 'org_local/prj_default/env_default',
+      payload: policy,
+    })
+    const changeId = approvalHeaders['X-ModelGate-Change-Request-Id']
+    const applyResponse = await page.request.post(
+      `/admin/governance/change-requests/${encodeURIComponent(changeId)}/apply`,
+      { headers: csrfHeaders() },
+    )
+    expect(applyResponse.ok()).toBeTruthy()
+
     const providersResponse = await page.request.get('/admin/providers')
     expect(providersResponse.ok()).toBeTruthy()
     const providers = await providersResponse.json() as Array<{ id: string; status: string; models: string[] }>
     const activeProviders = providers.filter((provider) => provider.status === 'active')
     const activeProviderIds = new Set(activeProviders.map((provider) => provider.id))
-    const publicModelIds = new Set(activeProviders.flatMap((provider) => provider.models))
+    const publicModelIds = new Set(activeProviders.flatMap((provider) => (
+      provider.models.map((model) => `${provider.id}:${model}`)
+    )))
 
     const aliasesResponse = await page.request.get('/admin/aliases')
     expect(aliasesResponse.ok()).toBeTruthy()

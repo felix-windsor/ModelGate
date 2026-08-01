@@ -8,7 +8,7 @@ test.describe('settings', () => {
 
   test('admin can reload runtime configuration from operations', async ({ page }) => {
     await page.goto('/settings')
-    await expect(page.getByRole('heading', { name: '运行设置与运维' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '设置与诊断' })).toBeVisible()
 
     await page.getByRole('tab', { name: '运维审计' }).click()
     await expect(page.getByText('配置热加载')).toBeVisible()

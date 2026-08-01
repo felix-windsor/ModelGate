@@ -7,6 +7,8 @@ type EnvMap = Record<string, string>
 export interface ModelGateE2EEnv {
   adminUsername: string
   adminPassword: string
+  backupAdminUsername: string
+  backupAdminPassword: string
   authToken: string
 }
 
@@ -17,6 +19,8 @@ export function modelGateEnv(): ModelGateE2EEnv {
   return {
     adminUsername: env.MODELGATE_ADMIN_USERNAME || legacy('ADMIN_USERNAME') || 'admin',
     adminPassword: env.MODELGATE_ADMIN_PASSWORD || legacy('ADMIN_PASSWORD') || '',
+    backupAdminUsername: env.MODELGATE_BACKUP_ADMIN_USERNAME || legacy('BACKUP_ADMIN_USERNAME') || '',
+    backupAdminPassword: env.MODELGATE_BACKUP_ADMIN_PASSWORD || legacy('BACKUP_ADMIN_PASSWORD') || '',
     authToken: env.MODELGATE_AUTH_TOKEN || legacy('AUTH_TOKEN') || env.ANTHROPIC_AUTH_TOKEN || '',
   }
 }
@@ -41,8 +45,55 @@ export async function login(page: Page, env = requireE2EEnv()) {
   await expect(page.getByRole('heading', { name: '运行概览' })).toBeVisible()
 }
 
+export async function approvedChangeHeaders(page: Page, change: {
+  action: string
+  target: string
+  payload: unknown
+}) {
+  const env = requireE2EEnv()
+  if (!env.backupAdminUsername || !env.backupAdminPassword) {
+    throw new Error('backup administrator credentials are required for high-risk E2E changes')
+  }
+  const createdResponse = await page.request.post('/admin/governance/change-requests', {
+    headers: csrfHeaders(),
+    data: { ...change, reason: 'Playwright isolated enterprise acceptance' },
+  })
+  expect(createdResponse.ok()).toBeTruthy()
+  const created = await createdResponse.json() as { id: string }
+
+  await apiLogin(page, env.backupAdminUsername, env.backupAdminPassword)
+  const approvalResponse = await page.request.post(
+    `/admin/governance/change-requests/${encodeURIComponent(created.id)}/approve`,
+    { headers: csrfHeaders() },
+  )
+  expect(approvalResponse.ok()).toBeTruthy()
+  await apiLogin(page, env.adminUsername, env.adminPassword)
+
+  return { ...csrfHeaders(), 'X-ModelGate-Change-Request-Id': created.id }
+}
+
+export async function selectApprovedChange(page: Page, change: {
+  action: string
+  target: string
+  payload: unknown
+}) {
+  const headers = await approvedChangeHeaders(page, change)
+  await page.evaluate((changeId) => {
+    window.sessionStorage.setItem('modelgate_change_request_id', changeId)
+  }, headers['X-ModelGate-Change-Request-Id'])
+  return headers
+}
+
+async function apiLogin(page: Page, username: string, password: string) {
+  const response = await page.request.post('/admin/auth/login', { data: { username, password } })
+  expect(response.ok()).toBeTruthy()
+}
+
 export function csrfHeaders() {
-  return { 'X-ModelGate-CSRF': '1' }
+  return {
+    Origin: process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:5173',
+    'X-ModelGate-CSRF': '1',
+  }
 }
 
 export function dateTimeLocal(timestamp: number): string {
@@ -69,7 +120,11 @@ export async function cleanupE2EUsers(page: Page, prefix = 'e2e_') {
   for (const user of users) {
     if (!user.username.startsWith(prefix)) continue
     await page.request.delete(`/admin/users/${encodeURIComponent(user.id)}`, {
-      headers: csrfHeaders(),
+      headers: await approvedChangeHeaders(page, {
+        action: 'identity.permission',
+        target: `user:${user.id}`,
+        payload: { delete: true },
+      }),
     }).catch(() => undefined)
   }
 }
@@ -81,7 +136,11 @@ export async function cleanupE2EProviders(page: Page, prefix = 'e2e_') {
   for (const provider of providers) {
     if (!provider.id.startsWith(prefix)) continue
     await page.request.delete(`/admin/providers/${encodeURIComponent(provider.id)}?force=true`, {
-      headers: csrfHeaders(),
+      headers: await approvedChangeHeaders(page, {
+        action: 'provider.allowlist_change',
+        target: `provider:${provider.id}`,
+        payload: { delete: true, force: true },
+      }),
     }).catch(() => undefined)
   }
 }

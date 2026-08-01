@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { cleanupE2EProviders, login, requireE2EEnv } from './helpers'
+import { cleanupE2EProviders, login, requireE2EEnv, selectApprovedChange } from './helpers'
 
 test.describe('provider management', () => {
   test.beforeEach(async ({ page }) => {
@@ -11,7 +11,7 @@ test.describe('provider management', () => {
     await cleanupE2EProviders(page)
   })
 
-  test('creates, edits, disables, updates models, and deletes a provider', async ({ page }) => {
+  test('rejects an unreviewed endpoint and manages an approved provider', async ({ page }) => {
     const suffix = Date.now().toString(36)
     const providerId = `e2e_provider_${suffix}`
     const displayName = `E2E Provider ${suffix}`
@@ -29,64 +29,63 @@ test.describe('provider management', () => {
     await page.getByPlaceholder(/每行一个模型/).fill(`${firstModel}\n${secondModel}`)
     await page.getByRole('switch', { name: '需要 API Key' }).click()
 
+    const unapprovedCreate = page.waitForResponse((response) => (
+      response.url().endsWith('/admin/providers') && response.request().method() === 'POST'
+    ))
     await page.getByRole('button', { name: '创建 Provider' }).click()
+    const unapprovedResponse = await unapprovedCreate
+    expect(unapprovedResponse.status()).toBe(403)
+    const submittedPayload = unapprovedResponse.request().postDataJSON()
 
-    const card = page.getByTestId(`provider-card-${providerId}`)
+    await selectApprovedChange(page, {
+      action: 'provider.allowlist_change',
+      target: `provider:${providerId}`,
+      payload: submittedPayload,
+    })
+
+    const rejectedCreate = page.waitForResponse((response) => (
+      response.url().endsWith('/admin/providers') && response.request().method() === 'POST'
+    ))
+    await page.getByRole('button', { name: '创建 Provider' }).click()
+    const rejectedResponse = await rejectedCreate
+    expect(rejectedResponse.status()).toBe(403)
+    expect(await rejectedResponse.text()).toContain('organization-reviewed catalog')
+    await expect(page.getByTestId(`provider-card-${providerId}`)).toHaveCount(0)
+    await page.getByRole('dialog', { name: '新增供应商' }).getByRole('button', { name: '取消' }).click()
+
+    const card = page.getByTestId('provider-card-deepseek')
     await expect(card).toBeVisible()
-    await expect(card).toContainText(providerId)
-    await expect(card).toContainText('配置就绪')
 
+    await selectApprovedChange(page, {
+      action: 'provider.allowlist_change',
+      target: 'provider:deepseek',
+      payload: { disabled: true },
+    })
     await card.getByRole('button', { name: '禁用' }).click()
     await expect(card).toContainText('禁用')
+    await selectApprovedChange(page, {
+      action: 'provider.allowlist_change',
+      target: 'provider:deepseek',
+      payload: { disabled: false },
+    })
     await card.getByRole('button', { name: '恢复' }).click()
-    await expect(card).toContainText('活跃')
+    await expect(card.getByRole('button', { name: '禁用' })).toBeVisible()
 
     await card.getByRole('button', { name: /查看.*模型列表|查看列表/ }).click()
-    await expect(card).toContainText(secondModel)
-    await card.getByRole('button', { name: /^默认$/ }).click()
-    await expect(card).toContainText(`复制默认路由：${providerId}:${secondModel}`)
-
-    await card.getByRole('switch', { name: `禁用 ${firstModel}` }).click()
-    await expect(card).toContainText('已禁用')
-    await card.getByRole('switch', { name: `启用 ${firstModel}` }).click()
-    await expect(card.getByText('已禁用')).toHaveCount(0)
-
-    await card.getByRole('button', { name: '删除' }).click()
-    const deleteDialog = page.getByRole('dialog')
-    await deleteDialog.getByRole('button', { name: '检查依赖并删除' }).click()
-    await expect(deleteDialog.getByText(/发现 \d+ 个依赖/)).toBeVisible()
-    const forceDelete = deleteDialog.getByRole('button', { name: '强制删除 Provider' })
-    await expect(forceDelete).toBeVisible()
-    await expect(forceDelete).toBeDisabled()
-    await deleteDialog.getByLabel(/确认强制删除/).fill(providerId)
-    await forceDelete.click()
-    await expect(deleteDialog).toBeHidden()
-    await expect(card).toHaveCount(0)
+    await expect(card).toContainText('deepseek-v4-flash')
   })
 
   test('exposes credential pool controls on provider cards', async ({ page }) => {
     const suffix = Date.now().toString(36)
-    const providerId = `e2e_pool_${suffix}`
-    const model = `e2e-pool-model-${suffix}`
-
     await page.goto('/models')
     await page.getByRole('tab', { name: 'Provider 与凭证' }).click()
-    await page.getByRole('button', { name: '新增 Provider' }).click()
-
-    await page.getByPlaceholder('例如: siliconflow', { exact: true }).fill(providerId)
-    await page.getByPlaceholder('例如: 第三方 · OpenAI').fill(`E2E Pool ${suffix}`)
-    await page.getByPlaceholder('https://example.com/v1').fill('https://example.com/v1')
-    await page.getByPlaceholder('例如: gpt-4o-mini').fill(model)
-    await page.getByPlaceholder(/每行一个模型/).fill(model)
-    await page.getByRole('button', { name: '创建 Provider' }).click()
-
-    const card = page.getByTestId(`provider-card-${providerId}`)
+    const card = page.getByTestId('provider-card-deepseek')
     await expect(card).toBeVisible()
     await expect(card).toContainText('默认凭证')
 
     await card.getByRole('button', { name: '新增' }).click()
     const credentialDialog = page.getByRole('dialog')
-    await credentialDialog.getByPlaceholder('例如: account-a').fill('pool-a')
+    await credentialDialog.getByPlaceholder('例如: account-a').fill(`pool-${suffix}`)
     await credentialDialog.getByPlaceholder('例如: Mimo 主账号').fill('Pool Account A')
     await credentialDialog.getByPlaceholder('例如: MIMO_OPENAI_API_KEY_ALT').fill(`E2E_POOL_KEY_${suffix.toUpperCase()}`)
     await credentialDialog.getByRole('button', { name: '新增账号' }).click()

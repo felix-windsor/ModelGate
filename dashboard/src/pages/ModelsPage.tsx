@@ -1341,6 +1341,9 @@ export function ModelsPage() {
                     setProviderForm({
                       ...providerForm,
                       protocol,
+                      repairInvalidArguments: protocol === 'openai-compat'
+                        ? providerForm.repairInvalidArguments
+                        : false,
                       toolStreamingArguments: defaultToolStreamingArguments(
                         protocol,
                         providerForm.deduplicateStreamText,
@@ -1452,7 +1455,11 @@ export function ModelsPage() {
               <Field label="Tool Use 响应校验" description="strict 会拒绝未声明工具、非法参数以及违反 tool_choice 的响应。">
                 <Select
                   value={providerForm.toolResponseValidation}
-                  onValueChange={(value) => setProviderForm({ ...providerForm, toolResponseValidation: value as ToolResponseValidation })}
+                  onValueChange={(value) => setProviderForm({
+                    ...providerForm,
+                    toolResponseValidation: value as ToolResponseValidation,
+                    repairInvalidArguments: value === 'strict' ? providerForm.repairInvalidArguments : false,
+                  })}
                 >
                   <SelectTrigger aria-label="Tool Use 响应校验"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -1498,6 +1505,7 @@ export function ModelsPage() {
                     toolUseSupported,
                     toolChoice: toolUseSupported ? providerForm.toolChoice : false,
                     parallelToolCalls: toolUseSupported ? providerForm.parallelToolCalls : false,
+                    repairInvalidArguments: toolUseSupported ? providerForm.repairInvalidArguments : false,
                   })}
                 />
                 <SwitchRow
@@ -1511,6 +1519,16 @@ export function ModelsPage() {
                   checked={providerForm.parallelToolCalls}
                   disabled={!providerForm.toolUseSupported}
                   onCheckedChange={(parallelToolCalls) => setProviderForm({ ...providerForm, parallelToolCalls })}
+                />
+                <SwitchRow
+                  label="严格校验失败时重试修复"
+                  checked={providerForm.repairInvalidArguments}
+                  disabled={
+                    !providerForm.toolUseSupported
+                    || providerForm.protocol !== 'openai-compat'
+                    || providerForm.toolResponseValidation !== 'strict'
+                  }
+                  onCheckedChange={(repairInvalidArguments) => setProviderForm({ ...providerForm, repairInvalidArguments })}
                 />
                 <SwitchRow
                   label="保存后禁用"

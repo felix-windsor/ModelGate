@@ -35,6 +35,7 @@ export interface ProviderFormState {
   parallelToolCalls: boolean
   toolStreamingArguments: ToolStreamingArguments
   toolResponseValidation: ToolResponseValidation
+  repairInvalidArguments: boolean
   disabled: boolean
 }
 
@@ -85,6 +86,7 @@ export const DEFAULT_PROVIDER_FORM: ProviderFormState = {
   parallelToolCalls: true,
   toolStreamingArguments: 'delta',
   toolResponseValidation: 'best_effort',
+  repairInvalidArguments: false,
   disabled: false,
 }
 
@@ -306,6 +308,7 @@ export function providerToForm(provider: Provider): ProviderFormState {
     parallelToolCalls: toolUse.parallelToolCalls,
     toolStreamingArguments: toolUse.streamingArguments,
     toolResponseValidation: toolUse.responseValidation ?? 'best_effort',
+    repairInvalidArguments: toolUse.repairInvalidArguments ?? false,
     disabled: provider.status === 'disabled',
   }
 }
@@ -355,6 +358,7 @@ export function providerPayloadFromForm(
       parallelToolCalls: form.parallelToolCalls,
       streamingArguments: form.toolStreamingArguments,
       responseValidation: form.toolResponseValidation,
+      repairInvalidArguments: form.repairInvalidArguments,
     },
     disabled: form.disabled,
   }
@@ -393,6 +397,7 @@ export function defaultToolUseForProviderForm(
     parallelToolCalls: !LOCAL_PROVIDER_IDS.has(providerId),
     streamingArguments: defaultToolStreamingArguments(protocol, deduplicateStreamText, providerId),
     responseValidation: 'best_effort',
+    repairInvalidArguments: false,
   }
 }
 

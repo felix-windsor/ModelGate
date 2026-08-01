@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { cleanupE2EUsers, csrfHeaders, login, requireE2EEnv } from './helpers'
+import { approvedChangeHeaders, cleanupE2EUsers, csrfHeaders, login, requireE2EEnv, selectApprovedChange } from './helpers'
 
 test.describe('users and API keys', () => {
   test.beforeEach(async ({ page }) => {
@@ -19,7 +19,11 @@ test.describe('users and API keys', () => {
     const password = 'e2e-password-12345'
 
     const createUserResponse = await page.request.post('/admin/users', {
-      headers: csrfHeaders(),
+      headers: await approvedChangeHeaders(page, {
+        action: 'identity.permission',
+        target: `user:new:${username}`,
+        payload: { username, email, role: 'user', status: 'active' },
+      }),
       data: {
         username,
         email,
@@ -55,6 +59,11 @@ test.describe('users and API keys', () => {
     await expect(dialog).toBeVisible()
     await dialog.getByLabel('邮箱').fill(updatedEmail)
     await dialog.getByLabel('新密码').fill('e2e-password-updated-12345')
+    await selectApprovedChange(page, {
+      action: 'identity.permission',
+      target: `user:${user.id}`,
+      payload: { role: 'user', status: 'active' },
+    })
     await dialog.getByRole('button', { name: '保存更改' }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('row').filter({ hasText: updatedEmail })).toBeVisible()
@@ -80,11 +89,16 @@ test.describe('users and API keys', () => {
   test('new client key reveal provides one-time ready-to-copy Anthropic settings', async ({ page }) => {
     const suffix = Date.now()
     const username = `e2e_reveal_${suffix}`
+    const email = `${username}@modelgate.local`
     const createUserResponse = await page.request.post('/admin/users', {
-      headers: csrfHeaders(),
+      headers: await approvedChangeHeaders(page, {
+        action: 'identity.permission',
+        target: `user:new:${username}`,
+        payload: { username, email, role: 'user', status: 'active' },
+      }),
       data: {
         username,
-        email: `${username}@modelgate.local`,
+        email,
         password: 'e2e-password-12345',
         role: 'user',
         status: 'active',
@@ -94,8 +108,8 @@ test.describe('users and API keys', () => {
 
     await page.goto('/api-keys')
     await page.getByRole('button', { name: '创建密钥' }).click()
-    const dialog = page.getByRole('dialog', { name: '创建 API 密钥' })
-    await dialog.locator('#create-key-user').click()
+    const dialog = page.getByRole('dialog', { name: '创建客户端密钥' })
+    await dialog.getByRole('combobox', { name: '用户' }).click()
     await page.getByRole('option', { name: new RegExp(username) }).click()
     await dialog.getByLabel('名称').fill(`e2e_reveal_key_${suffix}`)
     await dialog.getByRole('button', { name: '创建密钥' }).click()

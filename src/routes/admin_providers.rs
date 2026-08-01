@@ -18,29 +18,48 @@ pub(super) struct DeleteProviderQuery {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProviderWriteBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
     id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     protocol: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     api_key_env: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     clear_api_key_env: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     api_key_required: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     default_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     models: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     model_prefixes: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     passthrough_unknown_models: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens_field: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     deduplicate_stream_text: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     buffer_stream_text: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     fidelity_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     tool_use: Option<ToolUseConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pricing: Option<crate::pricing::ModelPricing>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     disabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProviderDisableBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
     disabled: Option<bool>,
 }
 
@@ -48,9 +67,13 @@ pub(super) struct ProviderDisableBody {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ProviderModelWriteBody {
     model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     context_window: Option<u64>,
 }
 
@@ -916,5 +939,23 @@ mod tests {
             None
         );
         assert!(resolve_provider_api_key_env(Some("NEW_API_KEY".to_owned()), true, None).is_err());
+    }
+
+    #[test]
+    fn governance_payload_omits_fields_absent_from_provider_write_request() {
+        let value = serde_json::to_value(ProviderWriteBody {
+            id: Some("approved-provider".to_owned()),
+            disabled: Some(false),
+            ..ProviderWriteBody::default()
+        })
+        .unwrap();
+
+        assert_eq!(
+            value,
+            json!({
+                "id": "approved-provider",
+                "disabled": false,
+            })
+        );
     }
 }
