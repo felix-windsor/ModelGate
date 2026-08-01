@@ -14,9 +14,8 @@ export function PageHeader({ title, description, action }: PageHeaderProps) {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
-        <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">ModelGate Control Plane</p>
-        <h1 className="font-[Playfair_Display,Noto_Sans_SC,serif] text-[1.7rem] font-semibold tracking-[-0.025em]">{title}</h1>
-        {description && <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">{description}</p>}
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight md:text-[2rem]">{title}</h1>
+        {description && <p className="mt-1.5 max-w-3xl text-sm leading-6 text-muted-foreground">{description}</p>}
       </div>
       {action && (
         <Button onClick={action.onClick} className="w-full shrink-0 sm:w-auto">

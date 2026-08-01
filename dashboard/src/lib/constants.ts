@@ -32,17 +32,18 @@ export const ROLE_LABELS: Record<string, string> = {
 }
 
 export const STATUS_COLORS: Record<string, string> = {
-  active: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300",
-  disabled: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300",
-  suspended: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
-  success: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300",
-  error: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
-  timeout: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300",
-  healthy: "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300",
-  degraded: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300",
-  down: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
-  inactive: "bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300",
-  error_badge: "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-300",
+  active: "border border-success bg-success/15 text-foreground",
+  disabled: "border border-border bg-muted text-muted-foreground",
+  suspended: "border border-destructive bg-destructive/10 text-destructive",
+  success: "border border-success bg-success/15 text-foreground",
+  error: "border border-destructive bg-destructive/10 text-destructive",
+  timeout: "border border-warning bg-warning/15 text-foreground",
+  healthy: "border border-success bg-success/15 text-foreground",
+  degraded: "border border-warning bg-warning/15 text-foreground",
+  cooldown: "border border-info bg-info/10 text-info",
+  down: "border border-destructive bg-destructive/10 text-destructive",
+  inactive: "border border-border bg-muted text-muted-foreground",
+  error_badge: "border border-destructive bg-destructive/10 text-destructive",
 }
 
 export const PROVIDER_PROTOCOL_LABELS: Record<string, string> = {

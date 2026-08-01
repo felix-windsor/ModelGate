@@ -342,11 +342,11 @@ export function ApiKeysPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-md border bg-card p-4 shadow-sm">
+      <div className="rounded-lg border border-border bg-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight">客户端密钥</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h1 className="text-3xl font-semibold leading-tight tracking-tight md:text-[2rem]">客户端密钥</h1>
+            <p className="mt-1.5 text-sm text-muted-foreground">
               {formatNumber(usableKeys)} 个可用 / {formatNumber(apiKeys.length)} 个总数 · 今日 {formatNumber(requestsToday)} 请求 · {formatNumber(tokensToday)} tokens
             </p>
           </div>

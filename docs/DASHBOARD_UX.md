@@ -200,6 +200,15 @@ that loading, failure, empty, populated, and permission states remain truthful.
 
 - User-visible product naming, document title, favicon, diagnostic download
   name, and dashboard-local storage/event identifiers use **ModelGate**.
+- The target control-plane visual language is defined in
+  [HELICONE_UI_STYLE.zh-CN.md](HELICONE_UI_STYLE.zh-CN.md): a calm,
+  developer-oriented observability console with cool neutral surfaces, compact
+  sans-serif typography, restrained brand blue, fine borders, moderate radius,
+  and dense but readable operational layouts.
+- Visual redesigns must remain skin-level changes. They may reorganize
+  information by operator intent, but must not remove a route, action, role
+  guard, provenance label, empty/error state, or backend-backed operation from
+  this contract.
 - The initial theme follows the operating-system preference. A saved light or
   dark choice still wins on later visits.
 - New frontend writes send `X-ModelGate-CSRF`; the backend accepts both that

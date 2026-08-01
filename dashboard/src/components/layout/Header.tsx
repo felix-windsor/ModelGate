@@ -35,7 +35,7 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
   const openCommandPalette = () => document.dispatchEvent(new CustomEvent('modelgate:open-command-palette'))
 
   return (
-    <header className="flex h-[72px] items-center justify-between border-b border-border/70 bg-background/88 px-4 backdrop-blur-xl md:px-8">
+    <header className="flex h-[64px] shrink-0 items-center justify-between border-b border-border bg-card px-4 md:px-6 lg:px-8">
       <div className="flex items-center gap-3 min-w-0">
         {isMobile && (
           <Button
@@ -54,7 +54,7 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
           <BreadcrumbNav />
         </div>
         {isMockMode && (
-          <span className="shrink-0 rounded-full bg-yellow-100 px-2.5 py-0.5 text-xs font-medium text-yellow-800 dark:bg-yellow-900 dark:text-yellow-300">
+          <span className="shrink-0 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-[10px] font-medium text-warning">
             演示数据
           </span>
         )}
@@ -108,9 +108,9 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
         {/* User menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="relative h-8 w-8 rounded-full" aria-label="打开账户菜单">
-              <Avatar className="h-8 w-8 rounded-lg ring-1 ring-primary/20">
-                <AvatarFallback className="rounded-lg bg-primary text-primary-foreground text-xs font-semibold">
+            <Button variant="ghost" className="relative h-8 w-8 rounded-md" aria-label="打开账户菜单">
+              <Avatar className="h-8 w-8 rounded-md border border-border">
+                <AvatarFallback className="rounded-md bg-accent text-xs font-semibold text-accent-foreground">
                   {currentUser?.username?.charAt(0).toUpperCase() || 'U'}
                 </AvatarFallback>
               </Avatar>

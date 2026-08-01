@@ -58,19 +58,19 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
       <aside
         aria-label="主导航"
         className={cn(
-          'flex h-screen flex-col border-r border-sidebar-border bg-sidebar/95 text-sidebar-foreground transition-all duration-200',
-          isCollapsed ? 'w-[72px]' : mobile ? 'w-64' : 'w-64',
+          'flex h-screen flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200',
+          isCollapsed ? 'w-12' : mobile ? 'w-[240px]' : 'w-52',
         )}
       >
         {/* Logo */}
-        <div className="flex h-[72px] items-center gap-3 border-b border-sidebar-border px-4">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px_10px_10px_3px] bg-[#193a2f] text-[#eef5f0] shadow-sm dark:bg-primary dark:text-primary-foreground">
-            <BrandMark className="h-5 w-5" />
+        <div className={cn('flex h-[64px] items-center border-b border-sidebar-border', isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3')}>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+            <BrandMark className="h-[18px] w-[18px]" />
           </div>
           {!isCollapsed && (
             <div className="min-w-0">
-              <span className="block text-[15px] font-bold tracking-tight">ModelGate</span>
-              <span className="mt-0.5 block text-[9px] text-sidebar-foreground/45">Gateway Control</span>
+              <span className="block text-[14px] font-semibold tracking-tight text-foreground">ModelGate</span>
+              <span className="mt-0.5 block text-[9px] text-muted-foreground">Gateway Control</span>
             </div>
           )}
           {mobile && (
@@ -81,17 +81,15 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
         </div>
 
         {/* Navigation */}
-        <ScrollArea className="flex-1 py-4">
-          <nav className="flex flex-col gap-4 px-3">
+        <ScrollArea className="flex-1 py-3">
+          <nav className={cn('flex flex-col gap-4', isCollapsed ? 'px-1.5' : 'px-2')}>
             {NAV_SECTIONS.map((section) => {
               const sectionItems = navItems.filter((item) => item.section === section)
               if (sectionItems.length === 0) return null
               return (
                 <div key={section} className="space-y-1">
                   {!isCollapsed && (
-                    <p className="px-2.5 pb-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-sidebar-foreground/38">
-                      {section}
-                    </p>
+                    <p className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">{section}</p>
                   )}
                   {sectionItems.map((item) => {
               const Icon = iconMap[item.icon]
@@ -105,17 +103,18 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
                   to={item.path}
                   onClick={onNavigate}
                   className={cn(
-                    'group relative flex h-10 items-center gap-3 rounded-lg px-2.5 text-[13px] font-medium transition-all duration-150',
+                    'group relative flex h-9 items-center rounded-md text-[13px] font-medium transition-colors duration-150',
+                    isCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2',
                     isActive
-                      ? 'bg-sidebar-accent text-sidebar-primary shadow-[inset_2px_0_0_var(--sidebar-primary)]'
-                      : 'text-sidebar-foreground/62 hover:bg-card/45 hover:text-sidebar-foreground',
+                      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                      : 'text-sidebar-foreground/75 hover:bg-muted hover:text-foreground',
                   )}
                 >
                   {Icon && (
                     <Icon
                       className={cn(
-                        'h-[17px] w-[17px] shrink-0 transition-colors',
-                        isActive ? 'text-sidebar-primary' : 'text-sidebar-foreground/50 group-hover:text-sidebar-foreground/80',
+                        'h-4 w-4 shrink-0 transition-colors',
+                        isActive ? 'text-sidebar-primary' : 'text-sidebar-foreground/55 group-hover:text-foreground',
                       )}
                     />
                   )}
@@ -145,15 +144,15 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
         <Separator className="opacity-50" />
 
         {/* Status indicator + collapse toggle */}
-        <div className="flex items-center justify-between p-3">
+        <div className={cn('flex items-center', isCollapsed ? 'justify-center p-2' : 'justify-between p-2')}>
           {!isCollapsed && (
             <Link
               to="/settings"
               onClick={onNavigate}
-              className="flex min-w-0 items-center gap-2 rounded-lg px-1 py-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+              className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               title={connected ? '网关健康检查正常，打开设置与诊断' : '暂时无法确认网关状态，打开设置与诊断'}
             >
-              <span className={cn('h-2 w-2 shrink-0 rounded-full ring-4 ring-current/10', connected ? 'bg-emerald-500 text-emerald-500' : livenessError ? 'bg-rose-500 text-rose-500' : 'bg-amber-500 text-amber-500')} />
+              <span className={cn('h-2 w-2 shrink-0 rounded-full', connected ? 'bg-success' : livenessError ? 'bg-destructive' : 'bg-warning')} />
               <span className="truncate">{connected ? '网关已连接' : livenessError ? '连接异常' : '正在检查'}</span>
             </Link>
           )}

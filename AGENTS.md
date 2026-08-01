@@ -63,6 +63,8 @@ Control plane: `control.rs` (users/teams/keys/quotas — largest module) · `con
 
 Dashboard (`dashboard/src/`): `pages/` · `components/` · `hooks/` (TanStack Query) · `stores/` (Zustand) · `lib/api-client.ts` · `mock/` (UI-only; never evidence of backend behavior).
 
+For every dashboard design, styling, layout, or component task, read and follow [docs/HELICONE_UI_STYLE.zh-CN.md](docs/HELICONE_UI_STYLE.zh-CN.md). It is the target visual language; [docs/DASHBOARD_UX.md](docs/DASHBOARD_UX.md) remains the product-behavior contract. Visual changes must never remove or fake backend-backed functionality.
+
 ## Commands
 
 Backend (Rust):

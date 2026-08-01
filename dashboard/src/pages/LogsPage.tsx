@@ -140,16 +140,16 @@ export function LogsPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="gap-1.5 border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <Badge variant="outline" className="gap-1.5 border-success/25 bg-success/10 text-success">
+                <span className="h-1.5 w-1.5 rounded-full bg-success" />
                 持久化日志
               </Badge>
               <Badge variant="outline" className="border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
                 {formatInteger(total)} 条结果
               </Badge>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight">请求</h1>
-            <p className="max-w-3xl text-sm text-muted-foreground">
+            <h1 className="mt-2 text-3xl font-semibold leading-tight tracking-tight md:text-[2rem]">请求与延迟</h1>
+            <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">
               从真实请求记录中排查路由、身份、缓存、计费与延迟；最后更新于 {updatedAt}。
             </p>
           </div>
@@ -169,7 +169,7 @@ export function LogsPage() {
               size="sm"
               className={cn(
                 'gap-1.5 transition-all',
-                liveMode && 'bg-emerald-600 hover:bg-emerald-700 text-white',
+                liveMode && 'border-primary bg-primary text-primary-foreground hover:bg-[#0284c7]',
               )}
               onClick={handleLiveToggle}
               aria-pressed={liveMode}
@@ -184,13 +184,13 @@ export function LogsPage() {
       </section>
 
       {liveMode && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200" role="status">
+        <div className="rounded-lg border border-success/25 bg-success/10 px-4 py-2 text-xs text-success" role="status">
           每 3 秒刷新当前结果。为接收新请求，已移除固定结束时间；切换到后台标签页时会暂停请求。
         </div>
       )}
 
       {isError && data && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" role="alert">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/25 bg-warning/10 px-4 py-3 text-sm text-warning" role="alert">
           <span>刷新失败，当前显示的是上次成功加载的数据（{updatedAt}）。</span>
           <Button variant="outline" size="sm" onClick={() => void refetch()}>
             <RefreshCw className="h-3.5 w-3.5" />

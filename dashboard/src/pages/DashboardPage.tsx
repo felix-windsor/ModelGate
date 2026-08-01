@@ -69,14 +69,14 @@ import {
 // ---------------------------------------------------------------------------
 
 const PIE_COLORS = [
-  'hsl(212 86% 48%)',
-  'hsl(162 72% 38%)',
-  'hsl(38 92% 50%)',
-  'hsl(347 77% 56%)',
-  'hsl(262 83% 62%)',
-  'hsl(190 84% 42%)',
-  'hsl(24 90% 54%)',
-  'hsl(225 70% 58%)',
+  '#3b82f6',
+  '#8b5cf6',
+  '#f97316',
+  '#06b6d4',
+  '#ec4899',
+  '#eab308',
+  '#6366f1',
+  '#14b8a6',
 ]
 
 const TOOLTIP_STYLE = {
@@ -85,7 +85,7 @@ const TOOLTIP_STYLE = {
     border: '1px solid var(--border)',
     borderRadius: '8px',
     fontSize: '12px',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+    boxShadow: '0 4px 12px rgb(15 23 42 / 0.08)',
   },
   labelStyle: { fontWeight: 600 },
 }
@@ -121,8 +121,7 @@ function RangeSelector({
           size="sm"
           variant={value === option.value ? 'default' : 'outline'}
           className={cn(
-            'h-8 rounded-lg text-xs',
-            value === option.value && 'shadow-sm',
+            'h-8 text-xs',
           )}
           onClick={() => onChange(option.value)}
         >
@@ -157,10 +156,10 @@ function RangeSelector({
 }
 
 function providerStatusClass(status: DashboardStats['providerHealth'][number]['status']): string {
-  if (status === 'healthy') return 'bg-emerald-500'
-  if (status === 'degraded') return 'bg-amber-500'
-  if (status === 'cooldown') return 'bg-violet-500'
-  return 'bg-rose-500'
+  if (status === 'healthy') return 'bg-success'
+  if (status === 'degraded') return 'bg-warning'
+  if (status === 'cooldown') return 'bg-cooldown'
+  return 'bg-destructive'
 }
 
 function GatewayOperationsPanel({
@@ -763,8 +762,8 @@ export function DashboardPage() {
       {/* ---------------------------------------------------------------- */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">概览</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-3xl font-semibold leading-tight tracking-tight md:text-[2rem]">运行概览</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
             先判断网关是否可用，再定位异常、估算费用与路由变化。
           </p>
           <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
@@ -785,7 +784,7 @@ export function DashboardPage() {
       {stats.totalRequests === 0 && <FirstRunGuide stats={stats} />}
 
       {(stats.rangeDataEstimated || stats.rangeDataAtRetentionLimit) && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-info/20 bg-info/5 px-3 py-2 text-xs text-muted-foreground">
           {stats.rangeDataEstimated && (
             <Badge variant="outline">进程指标估算</Badge>
           )}
