@@ -29,8 +29,8 @@ dated benchmark.
 - Authentication, model routing, rate policy, quota checks, credential health,
   pricing estimates, metrics, and usage records add local work.
 - Auth and control persistence currently replaces a complete logical JSON
-  document synchronously. PostgreSQL stores two `jsonb` rows; file mode rewrites
-  JSON files. This is measurable write amplification as usage/audit state grows.
+  document synchronously in two PostgreSQL `jsonb` rows. This remains measurable
+  write amplification as policy/audit state grows.
 - Log filtering and pagination happen server-side for the HTTP contract, but
   still materialize and scan retained usage rows in memory before slicing the
   page. They reduce response/UI work, not complete-document storage cost.
@@ -123,8 +123,9 @@ MODELGATE_USAGE_LOG_LIMIT=5000
   covers the full non-stream exchange but only the SSE handshake; tune the
   stream idle and byte limits for the established phase.
 - Reduce usage retention when complete-document writes become visible.
-- Prefer PostgreSQL over JSON files when control state changes frequently, while
-  recognizing that the logical document is still replaced synchronously.
+- Inspect PostgreSQL latency and reduce retained control data when document
+  writes become visible; the logical auth/control documents are still replaced
+  synchronously.
 - Diagnose provider/network latency before changing gateway timeouts.
 - Measure Tool Use and large-context workloads separately from tiny text calls.
 

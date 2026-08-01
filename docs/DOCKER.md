@@ -5,11 +5,11 @@ backend, a same-origin dashboard proxy, and PostgreSQL.
 
 | Service/volume | Purpose |
 | --- | --- |
-| `postgres` | PostgreSQL 16 for auth and control documents; no host port by default. |
+| `postgres` | PostgreSQL 16 for auth/control documents and the relational request ledger; no host port by default. |
 | `modelgate` | Rust data plane, control API, routing, metrics, and CLI. |
 | `dashboard` | Static React UI plus same-origin proxy to backend routes. |
 | `modelgate-postgres` | Persistent PostgreSQL data. |
-| `modelgate-data` | Backend working/backup files and file-backend migration source. |
+| `modelgate-data` | Backend working files and CLI backup output. |
 
 Redis, queues, Prometheus, Caddy, and an inference runtime are not part of the
 default stack.
@@ -26,8 +26,8 @@ The Compose backend runs as the image's unprivileged `modelgate` user with an
 init process, a read-only root filesystem, all Linux capabilities dropped, and
 `no-new-privileges`. Only these paths are writable at runtime:
 
-- `/data`, backed by the `modelgate-data` named volume, for JSON state,
-  migration input, and CLI backup files;
+- `/data`, backed by the `modelgate-data` named volume, for CLI backup and
+  maintenance files;
 - `/tmp`, backed by a `noexec,nosuid` 64 MiB tmpfs for temporary runtime files.
 
 `/config/.env` is a read-only bind mount. The read-only root filesystem does
@@ -96,7 +96,9 @@ PostgreSQL and backend data and is irreversible without a backup.
 
 Unless `.env` explicitly sets `MODELGATE_DATABASE_URL`, Compose constructs it
 for the internal PostgreSQL service. An explicit complete URL overrides that
-default. The application stores two `jsonb` documents in `modelgate_state`:
+default. PostgreSQL is required. Startup applies all embedded migrations before
+opening the stores. The application keeps two versioned `jsonb` documents in
+`modelgate_state` and normalized request/attempt/governance tables:
 
 | Namespace | Contents |
 | --- | --- |
@@ -107,9 +109,10 @@ The database is not exposed on host port 5432. If host access is required for
 debugging, add an explicit non-conflicting loopback mapping such as
 `127.0.0.1:15432:5432`.
 
-The current application client uses PostgreSQL `NoTls`; the template assumes
-traffic remains on the private Compose bridge. Do not point it across an
-untrusted network. Native TLS transport is not implemented.
+The template sets `MODELGATE_DATABASE_TLS_MODE=disable` because traffic stays
+inside the private Compose bridge. A remote database must use a deliberate TLS
+mode; use `verify-full` across an untrusted network and provide a certificate
+chain trusted by the container.
 
 Compose interpolation does not percent-encode
 `MODELGATE_POSTGRES_PASSWORD`. Use a long URL-safe value made from letters,
@@ -120,16 +123,15 @@ such as `@`, `:`, `/`, `%`, and `#` are unsafe in the constructed URL when left
 unencoded.
 
 The Compose service always supplies either the explicit or constructed database
-URL. To select the JSON-file backend, remove that environment assignment from a
-Compose override; merely leaving `MODELGATE_DATABASE_URL` out of `.env` selects
-the constructed PostgreSQL default. File-backend paths are
-`/data/admin-auth.json` and `/data/control-plane.json`. On first PostgreSQL use,
-an empty namespace imports an existing corresponding JSON file.
+URL; leaving it out of `.env` selects the internal PostgreSQL default. There is
+no production JSON-file backend and no automatic import from old JSON files.
+Follow [the PostgreSQL upgrade guide](UPGRADE_POSTGRES.md) before replacing a
+file-backed release.
 
-Persistence currently synchronously replaces the complete logical document on
-state changes, including completed request usage. PostgreSQL avoids file-rewrite
-failure modes but does not turn the design into row-per-event storage. Keep
-usage retention and throughput within the small-team profile.
+Auth/control mutations use versioned compare-and-swap on complete logical
+documents. Request and Provider-attempt evidence is separately stored in the
+relational ledger. Keep retained control data and throughput within the
+single-host/small-team profile.
 
 ## Backup
 
@@ -191,7 +193,7 @@ Restart or recreate `modelgate` for:
 - rate-limit values/window;
 - trusted proxies, CSRF/origin, detailed-health, and private/insecure-URL policy;
 - admin bootstrap/session/cookie settings;
-- storage URL/paths;
+- PostgreSQL URL, TLS, and pool settings;
 - a newly added credential-profile environment variable.
 
 Docker's `env_file` populates process variables when the container is created.
@@ -297,6 +299,6 @@ not embed a credential in the URL.
 - Live-stream completion/final usage and fallback after headers are incomplete.
 - Quota enforcement is not a concurrent reservation transaction.
 - Provider hostname DNS answers are not revalidated by the SSRF guard.
-- PostgreSQL stores complete logical documents rather than normalized usage rows.
+- Auth/control remain complete logical documents; request/attempt evidence uses normalized PostgreSQL tables.
 
 These limits are detailed in [Operations](OPERATIONS.md#current-operational-limits).

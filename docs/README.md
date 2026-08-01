@@ -23,6 +23,8 @@ the source of truth for behavior and operations.
   directory layout.
 - [Docker Compose](DOCKER.md): the recommended complete deployment with the
   dashboard and PostgreSQL.
+- [PostgreSQL upgrade](UPGRADE_POSTGRES.md): explicit migration and rollback
+  path from older JSON-file releases.
 
 ## Technical Core
 

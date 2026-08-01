@@ -1,8 +1,8 @@
 # Architecture
 
 ModelGate is a single-process Rust gateway with a separate React dashboard. It
-accepts an Anthropic-compatible client contract and routes requests to either an
-Anthropic-compatible or OpenAI-compatible provider. It is designed for one
+accepts Anthropic Messages and OpenAI Chat Completions client contracts and
+routes requests to either an Anthropic-compatible or OpenAI-compatible provider. It is designed for one
 trusted host or a small trusted network, not public multi-tenant SaaS.
 
 ## Components
@@ -10,7 +10,7 @@ trusted host or a small trusted network, not public multi-tenant SaaS.
 ```text
 Claude Code / VS Code Claude / API client
                     |
-                    | Anthropic Messages API
+                    | Anthropic Messages or OpenAI Chat API
                     v
               ModelGate (Axum)
         auth -> validation -> model resolution
@@ -26,7 +26,7 @@ Claude Code / VS Code Claude / API client
       response/SSE mapping, metrics, usage log
 
 React dashboard -> /admin/* cookie-session control plane
-PostgreSQL or JSON files -> auth and control documents
+PostgreSQL -> auth/control documents plus relational request ledger
 ```
 
 The backend has no general internal message IR. Anthropic request types and
@@ -41,11 +41,11 @@ operator must still account for.
 
 | Core | Implemented mechanism | Explicit boundary |
 | --- | --- | --- |
-| Protocol adaptation | Anthropic Messages is the client contract. Anthropic-compatible requests can pass through; OpenAI-compatible requests, responses, SSE deltas, and common Tool Use events use focused conversion code. Parsers enforce frame and stream limits and require protocol completion signals. | There is no complete provider-neutral Message/Tool IR. Configured adapters and models are not proof of real-upstream compatibility. |
+| Protocol adaptation | Anthropic Messages and OpenAI Chat Completions are client contracts. Anthropic-compatible requests can pass through; cross-protocol requests, responses, SSE deltas, and common Tool Use events use focused conversion code. Parsers enforce frame and stream limits and require protocol completion signals. | There is no complete provider-neutral Message/Tool IR. Configured adapters and models are not proof of real-upstream compatibility. |
 | Model routing and fallback | Resolution covers `provider:model`, recursive aliases with a depth guard, exact model matches, prefixes, and the default Provider. The attempt plan skips cooling Providers while an eligible alternative exists and only retries transport/protocol failures, 429, and 5xx against a Provider that accepts the requested or resolved model. | If no non-cooling route remains, the primary is retained as a final attempt. Fallback does not promise semantic model equivalence. Once local live-stream headers are sent, a later failure cannot replay on another Provider. |
 | Identity, policy, and budget | The data plane accepts a control-plane API key or the explicitly allowed legacy token. API-key model/Provider/IP policy, user quota, API-key/team rolling spend, credential availability, capability gates, and Provider/model limits are checked before an attempt is sent. Only a sent attempt is chargeable. | Quota/spend checks are preflight guards, not transactional reservations. Rate limits, stream permits, and sessions are process-local, so this is not distributed hard enforcement. |
 | Credential and Provider lifecycle | Provider credentials are environment-backed. Pool selection supports manual, failover, and round-robin behavior; outcomes feed credential/Provider health and cooldown state; unusable managed pools fail closed. | Health is operational state, not an external SLA. A configured credential or successful synthetic test does not establish every model, Tool Use, or stream path as verified. |
-| Control-plane state | Base environment/TOML configuration is combined with persisted routing overrides. Auth and control state use the same two logical documents in JSON-file or PostgreSQL mode. Low-frequency authorization/routing mutations restore their in-memory snapshot if persistence fails. | Writes replace whole logical documents; usage telemetry after an upstream response is best effort. PostgreSQL log filtering is still in-memory over retained rows and native database TLS is not implemented. |
+| Control-plane state | Base environment/TOML configuration is combined with persisted routing overrides. PostgreSQL stores versioned auth/control documents plus normalized request and Provider-attempt evidence. Low-frequency authorization/routing mutations restore their in-memory snapshot if persistence fails. | Auth/control writes replace whole logical documents; legacy compatibility projections can still scan retained rows in memory. |
 | Security and observability | Browser writes require a session and CSRF token, with Origin/Referer checks when present. Trusted-proxy parsing, remote-Provider HTTPS defaults, URL guards, disabled redirects, bounded bodies/SSE, request IDs, Prometheus metrics, retained logs, and source-labelled dashboard aggregation provide operational evidence. | URL guards do not pin or revalidate DNS answers. `upstream-returned` identifies usage provenance, not invoice accuracy; `local-estimate` is heuristic, and ordinary live streams may lack final usage/success evidence. |
 
 The detailed lifecycle and failure semantics below are normative. Provider and
@@ -73,15 +73,16 @@ Tool Use verification evidence is maintained separately in the
   lockout, timing-mitigation work, in-memory sessions, and session cookies.
 - `src/control.rs`: API keys, teams, policies, quotas, usage logs, provider
   overrides, credential pools, health, tests, and audit events.
-- `src/storage.rs`: JSON-file or PostgreSQL persistence for the two state
-  documents.
+- `src/storage.rs`: PostgreSQL persistence for the two versioned state
+  documents (file/memory variants are test-only).
 - `src/metrics.rs`: process-local Prometheus counters.
 - `dashboard/`: the browser control plane. It consumes `/admin/*`; it is not a
   second source of routing truth.
 
 ## Request Lifecycle
 
-For `POST /v1/messages`, the current order is:
+For `POST /v1/messages` and `POST /v1/chat/completions`, the current protective
+order is:
 
 1. Axum applies the global body-size and concurrency layers and assigns an
    `x-request-id` when one was not supplied. Both built-in protocol adapters
@@ -89,8 +90,9 @@ For `POST /v1/messages`, the current order is:
    trace/span parent.
 2. The client is authenticated with a control-plane API key or, when allowed,
    the legacy router token.
-3. The Anthropic request and Tool Use structure are validated. `max_tokens` is
-   mandatory, must be positive, and cannot exceed the configured output cap.
+3. The selected client protocol and Tool Use structure are validated and
+   converted only at the adapter boundary. Anthropic `max_tokens` is mandatory,
+   positive, and capped; unsupported OpenAI fields fail closed.
 4. The model is resolved from `provider:model`, an alias, an exact model, a
    prefix, or the default provider.
 5. Process-local rate limits run for global, identity, IP, provider, and model
@@ -145,19 +147,18 @@ There are two logical JSON documents:
 | `auth` | Users and password hashes. Sessions and failed-login counters are process-local. |
 | `control` | Teams, API-key hashes, policy, quota, usage, audit, routing overrides, credentials metadata, and provider health. |
 
-With `MODELGATE_DATABASE_URL`, the documents are stored as two `jsonb` rows in
-`modelgate_state`. Without it, they are JSON files. Writes are currently
-synchronous and replace the complete logical document; file mode uses a
-temporary file plus rename to avoid exposing a partially written JSON file.
-The PostgreSQL client currently uses `NoTls`; the default Compose private bridge
-is the deployment assumption, not encrypted transport support. Remote state
-storage must stay on an independently protected trusted path until native TLS
-is implemented.
-This keeps the design simple, but write amplification and request latency grow
-with retained state. It is a known scaling limit, not a transactional
-event-store design. Request-log filters, summaries, and pagination are also
-computed in memory over retained rows; PostgreSQL mode does not issue an
-indexed row-level log query.
+`MODELGATE_DATABASE_URL` is required. The documents are stored as two versioned
+`jsonb` rows in `modelgate_state`; production has no file-store fallback.
+Request and Provider-attempt lifecycle evidence uses normalized relational
+tables created by the embedded migrations. SQLx supports configurable TLS;
+Compose deliberately disables it only on the private bridge, while enterprise
+mode requires `verify-full`.
+
+Complete-document auth/control writes still create write amplification as those
+documents grow. New request-log views use the relational ledger, while some
+legacy compatibility projections can still materialize retained control data
+in memory. This remains a single-host design, not a general distributed event
+store.
 
 Low-frequency identity, policy, quota, routing, Provider, and credential
 mutations snapshot the in-memory document before writing. A failed write
@@ -310,7 +311,7 @@ See [Security Policy](../SECURITY.md) and [Operations](OPERATIONS.md).
 
 - Model inference inside the gateway.
 - A chat client or prompt-history product.
-- Enterprise IAM, OIDC/SSO, public multi-tenancy, or exact billing.
+- Public multi-tenancy, full enterprise IAM lifecycle automation, or exact billing.
 - Distributed rate limiting or multi-instance coordination.
 - A complete provider-neutral Tool/Message IR.
 - Image and Responses APIs in the current text gateway.

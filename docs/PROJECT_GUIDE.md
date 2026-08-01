@@ -32,7 +32,7 @@ Implemented:
 - model/provider routing, aliases, control-plane overrides, credential pools,
   cooldown and bounded fallback;
 - users, API keys, teams, quotas, provider/model management, logs, health,
-  audit, redacted diagnostic snapshots, PostgreSQL/JSON state;
+  audit, redacted diagnostic snapshots, PostgreSQL state and relational ledger;
 - Docker Compose, systemd, scripts, CI, dashboard and E2E tests.
 
 Configured but not yet evidenced by a committed real-upstream ledger:
@@ -45,7 +45,7 @@ Proposed, not implemented:
 
 - Image/Responses APIs;
 - a complete internal protocol/Tool IR;
-- OIDC/SSO and public multi-tenancy;
+- public multi-tenancy and external enterprise IAM lifecycle automation;
 - distributed rate limits, sessions, quotas, and health;
 - transactional/event-oriented usage persistence.
 

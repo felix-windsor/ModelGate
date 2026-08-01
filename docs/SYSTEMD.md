@@ -35,22 +35,18 @@ The unit uses:
 ```text
 StateDirectory=modelgate
 WorkingDirectory=/var/lib/modelgate
-MODELGATE_STATE_DIR=/var/lib/modelgate
-MODELGATE_CONTROL_STORE=/var/lib/modelgate/control-plane.json
+MODELGATE_DATABASE_URL=postgres://modelgate:...@127.0.0.1:5432/modelgate
 ```
 
 systemd creates `/var/lib/modelgate` for the dynamic service user with mode
-`0700`. The auth JSON file and control JSON file are writable despite
-`ProtectSystem=strict`. Do not remove `StateDirectory` while using the file
-backend.
+`0700`; it is a working directory and a location for restricted maintenance
+files, not the runtime database. PostgreSQL is required and startup applies the
+embedded schema migrations automatically.
 
-When `MODELGATE_DATABASE_URL` is set, auth and control documents are stored in
-PostgreSQL, but the state directory remains useful for backup files and a
-consistent working directory. The current PostgreSQL client uses `NoTls`; keep
-the database on the same host or a network path protected by an appropriate
-private boundary/tunnel, and never send credentials or state across an
-untrusted network. Native TLS transport is not implemented. Test connectivity
-before switching storage.
+For same-host PostgreSQL, select the TLS mode appropriate to that installation.
+For a remote database, use `MODELGATE_DATABASE_TLS_MODE=verify-full` and a
+trusted certificate chain. Test connectivity and take both application and
+`pg_dump` backups before switching database endpoints.
 
 ## Validate And Observe
 
@@ -107,6 +103,10 @@ from `MODELGATE_TRUSTED_PROXIES` and removes trusted hops from the right-hand en
 of the chain, so configure every trusted hop explicitly.
 
 ## Backup And Upgrade
+
+File-backed releases need an explicit application-backup migration before this
+branch can start. Follow [PostgreSQL upgrade](UPGRADE_POSTGRES.md); do not assume
+the old JSON files are imported automatically.
 
 ```bash
 sudo systemctl stop modelgate

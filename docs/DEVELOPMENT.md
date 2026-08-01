@@ -108,16 +108,14 @@ npx playwright install --with-deps chromium
 Runtime verification:
 
 ```bash
-model-gate config inspect
-model-gate providers doctor
+scripts/config-validate.sh
 scripts/doctor.sh
 scripts/smoke-test.sh
 scripts/acceptance.sh
 scripts/tool-use-acceptance.sh
 ```
 
-`config inspect` is safe for diagnostics: it prints the effective config shape,
-validation issues, and secret presence without printing secret values.
+`config validate`, doctor, and default smoke checks do not call a Provider.
 
 Commands with `--upstream`, plus `provider-matrix.sh`, make real provider calls
 and may incur cost. Use mock-backed Tool Use acceptance for routine adapter work.

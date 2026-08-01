@@ -42,3 +42,20 @@ streaming_arguments = "native"
 [aliases]
 deepseek-v4-pro = "deepseek:deepseek-v4-pro"
 deepseek-v4-flash = "deepseek:deepseek-v4-flash"
+
+# Smart routing stays off until an operator intentionally enables shadow or
+# active mode. A group alias must not conflict with [aliases] or a real model.
+[routing]
+mode = "off"
+default_profile = "balanced"
+policy_version = "example-v1"
+activation_percent = 0
+
+# Example (requires a second configured Provider candidate):
+# [routing.groups.general]
+# aliases = ["modelgate-auto"]
+# default_profile = "balanced"
+# candidates = [
+#   { provider = "deepseek", model = "deepseek-v4-flash", quality = 0.9, latency_hint_ms = 900 },
+#   { provider = "openrouter", model = "openrouter/auto", quality = 0.8, latency_hint_ms = 700 },
+# ]

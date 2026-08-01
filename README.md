@@ -26,7 +26,8 @@ ModelGate 面向单台可信主机或小型可信网络，不是公网多租户�
   Prometheus metrics。
 - 覆盖用户、密钥、团队、配额、Provider、模型、别名、日志、健康、审计和
   脱敏诊断快照的 React 控制台。
-- JSON 文件或 PostgreSQL 控制面存储，以及 Docker Compose 和 systemd 模板。
+- PostgreSQL 持久化控制面与请求账本、自动 schema migration，以及 Docker Compose 和 systemd 模板。
+- 可选 OIDC 登录、双人审批治理，以及默认关闭、支持 shadow/canary 的智能路由。
 
 仓库内存在 Provider 配置，不等于已通过真实上游验证。带日期的验证结果应记录在
 [Provider 兼容矩阵](docs/PROVIDER_MATRIX.md)。
@@ -46,9 +47,8 @@ ModelGate 面向单台可信主机或小型可信网络，不是公网多租户�
 - **防御式传输与流式处理：** 禁止上游重定向，对请求、响应、SSE、idle time 和
   并发设置边界；远程 Provider 默认要求 HTTPS；live stream permit 会一直持有到
   response body 完成或被丢弃。
-- **单一控制面事实源：** 环境变量/TOML 基础配置与持久化控制台 override 合成
-  实际运行配置；JSON 文件与 PostgreSQL 保存相同的 auth/control 逻辑文档，控制台
-  只是后端客户端，不是第二套路由事实源。
+- **单一控制面事实源：** 环境变量/TOML 基础配置与 PostgreSQL 中持久化的控制台
+  override 合成实际运行配置；控制台只是后端客户端，不是第二套路由事实源。
 - **保留证据来源的可观测性：** request ID、保留期内 usage log、Prometheus
   进程指标、健康/冷却状态和控制台聚合，会区分上游返回 usage 与本地估算。
 
@@ -95,6 +95,7 @@ docker compose logs -f modelgate
 - 控制台：`http://127.0.0.1:5173`
 - 存活检查：`http://127.0.0.1:17878/livez`
 - Messages API：`http://127.0.0.1:17878/v1/messages`
+- OpenAI Chat API：`http://127.0.0.1:17878/v1/chat/completions`
 
 使用 `MODELGATE_ADMIN_USERNAME` 和 `MODELGATE_ADMIN_PASSWORD` 登录控制台。
 
@@ -141,15 +142,13 @@ curl -fsS \
 Messages 请求会产生真实上游费用。不生成文本的本地检查是：
 
 ```bash
-model-gate config inspect
-model-gate providers doctor
 scripts/config-validate.sh
 scripts/status.sh
 scripts/smoke-test.sh
 ```
 
-`config inspect` 会以 JSON 输出最终生效配置，并对 client/provider secret
-做脱敏。
+这些命令只验证配置、进程、存储 readiness 和模型目录，不会调用收费 Provider；
+只有显式使用 `--upstream` 才会发起真实生成请求。
 
 使用 `scripts/acceptance.sh` 验证控制面，使用
 `scripts/tool-use-acceptance.sh` 验证本地 mock Tool Use 链路。带
@@ -168,8 +167,8 @@ scripts/smoke-test.sh
   额度。
 - Provider URL 校验会阻止危险的字面量地址，但不会固定 DNS 或重新校验解析后的
   私网地址。
-- Auth/Control 持久化会同步写完整逻辑 JSON 文档；保留量和吞吐应维持在小团队
-  设计范围内。
+- PostgreSQL 是必需依赖。Auth/Control 仍以完整逻辑 JSON 文档进行 CAS 更新，请求与
+  Provider attempt 则写入关系型账本；保留量和吞吐应维持在单机/小团队设计范围内。
 - token 和费用属于运维估算，不是 Provider 账单。日志用
   `upstream-returned` 标记 Provider 返回的 usage，用 `local-estimate` 标记本地
   估算；只有实际发起上游尝试才会消耗用户配额或 API Key/团队费用额度。
@@ -192,7 +191,7 @@ scripts/smoke-test.sh
    `MODELGATE_REQUIRE_CONTROL_API_KEYS=1`。
 2. 配置精确的可信代理 CIDR 和浏览器 Origin。
 3. HTTPS 后设置 `MODELGATE_ADMIN_COOKIE_SECURE=1`。
-4. 像保护凭证一样保护 PostgreSQL/JSON 状态和 CLI 备份。
+4. 像保护凭证一样保护 PostgreSQL、`pg_dump` 和 CLI 备份。
 
 威胁边界和安全报告方式见 [SECURITY.md](SECURITY.md)。
 
@@ -201,6 +200,7 @@ scripts/smoke-test.sh
 ```bash
 cp .env.example .env
 # 替换所有必填 placeholder
+# 先准备 PostgreSQL，并设置 MODELGATE_DATABASE_URL
 scripts/config-validate.sh
 scripts/start.sh
 
@@ -226,6 +226,7 @@ scripts/check-all.sh
 - [运维](docs/OPERATIONS.md)
 - [Docker Compose](docs/DOCKER.md)
 - [systemd](docs/SYSTEMD.md)
+- [从 JSON 状态升级到 PostgreSQL](docs/UPGRADE_POSTGRES.md)
 - [Provider 兼容矩阵](docs/PROVIDER_MATRIX.md)
 - [Tool Use 兼容性](docs/TOOL_USE_COMPATIBILITY.md)
 - [投产验收](docs/ACCEPTANCE.md)

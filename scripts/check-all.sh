@@ -172,6 +172,7 @@ validate_env_example() {
       HOME="$CHECK_TMP_DIR/home" \
       PATH="$PATH" \
       MODELGATE_CONFIG="$CHECK_TMP_DIR/no-config.toml" \
+      MODELGATE_DATABASE_URL="postgres://modelgate:ci-validation@127.0.0.1:5432/modelgate" \
       MODELGATE_ENV_FILE="$sanitized_file" \
       "$ROOT_DIR/target/debug/model-gate" config validate
 }
@@ -187,7 +188,10 @@ write_config_validation_env() {
         print key "=ci-validation-secret-" FNR
       }
     }
-    END { print "MODELGATE_ALLOW_PRIVATE_PROVIDER_URLS=1" }
+    END {
+      print "MODELGATE_ALLOW_PRIVATE_PROVIDER_URLS=1"
+      print "MODELGATE_DATABASE_URL=postgres://modelgate:ci-validation@127.0.0.1:5432/modelgate"
+    }
   ' "$config_file" > "$destination_file"
 }
 
@@ -224,6 +228,7 @@ validate_config_examples() {
       HOME="$CHECK_TMP_DIR/home" \
       PATH="$PATH" \
       MODELGATE_CONFIG="$ROOT_DIR/config.example.toml" \
+      MODELGATE_DATABASE_URL="postgres://modelgate:ci-validation@127.0.0.1:5432/modelgate" \
       MODELGATE_ENV_FILE="$config_env_file" \
       "$ROOT_DIR/target/debug/model-gate" config validate
 }

@@ -35,6 +35,7 @@ records, model inventory, aliases, default provider, and provider order.
 MODELGATE_AUTH_TOKEN=replace-with-a-long-random-local-token
 MODELGATE_ADMIN_USERNAME=admin
 MODELGATE_ADMIN_PASSWORD=replace-with-a-long-random-admin-password
+MODELGATE_DATABASE_URL=postgres://modelgate:replace-with-password@127.0.0.1:5432/modelgate
 MODELGATE_DEFAULT_PROVIDER=deepseek
 
 DEEPSEEK_ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic
@@ -84,10 +85,12 @@ SSE byte guardrails. Rate limiting has its separate explicit disable switch.
 | `MODELGATE_ADMIN_EMAIL` | `admin@modelgate.local` | First-admin bootstrap email. |
 | `MODELGATE_ADMIN_SESSION_TTL_SECONDS` | `43200` | Dashboard session lifetime. |
 | `MODELGATE_ADMIN_COOKIE_SECURE` | off | Add `Secure` to the dashboard cookie. Set to `1` behind HTTPS. |
-| `MODELGATE_STATE_DIR` | `.modelgate` for auth | Base state directory used by the auth store. |
-| `MODELGATE_AUTH_STORE_PATH` | `<state-dir>/admin-auth.json` | File backend override for auth state. |
-| `MODELGATE_CONTROL_STORE` | `.modelgate/control-plane.json` | File backend path for control state. |
-| `MODELGATE_DATABASE_URL` | unset | Store both state documents in PostgreSQL instead of files; Compose constructs an internal default unless explicitly overridden. |
+| `MODELGATE_DATABASE_URL` | required | PostgreSQL connection for auth/control state and, unless overridden, the relational request ledger. |
+| `MODELGATE_ENTERPRISE_DATABASE_URL` | inherits `MODELGATE_DATABASE_URL` | Optional separate PostgreSQL connection for the relational request ledger. |
+| `MODELGATE_DATABASE_TLS_MODE` | `prefer` (`verify-full` in enterprise mode) | PostgreSQL TLS policy: `disable`, `allow`, `prefer`, `require`, `verify-ca`, or `verify-full`. |
+| `MODELGATE_DATABASE_MAX_CONNECTIONS` | `16` | Maximum connections per PostgreSQL pool; must be at least 1. |
+| `MODELGATE_DATABASE_MIN_CONNECTIONS` | `0` | Minimum connections per pool; cannot exceed the maximum. |
+| `MODELGATE_DATABASE_ACQUIRE_TIMEOUT_SECS` | `10` | Pool acquisition timeout; must be at least 1 second. |
 | `MODELGATE_USAGE_LOG_LIMIT` | `5000` | Maximum retained request-usage records in the control document; must be greater than zero. |
 
 Bootstrap variables do not overwrite existing users. Dashboard sessions are
@@ -100,10 +103,12 @@ the response body so a slow or abandoned client continues to occupy capacity
 until completion or body drop. Clients receiving its 429 should honor
 `Retry-After`.
 
-The current PostgreSQL client connects with `NoTls`. Use it only on the same
-host, the private Compose bridge, or another network path already protected by
-an appropriate trust boundary or tunnel; do not send database credentials/state
-over an untrusted network. Native PostgreSQL TLS transport remains future work.
+PostgreSQL is the only production runtime store in this branch. Startup applies
+the embedded SQL migrations before opening auth/control state. Keep a verified
+backup before upgrade; migration files are forward-only and are not a rollback
+mechanism. The default `prefer` mode accepts a non-TLS server, so remote or
+untrusted paths should explicitly use `verify-full`. Enterprise mode enforces
+`verify-full`.
 
 Compose's default URL directly interpolates `MODELGATE_POSTGRES_PASSWORD`
 without percent-encoding. Prefer a long URL-safe password containing letters,
@@ -111,6 +116,76 @@ digits, `_`, and `-`. If the raw PostgreSQL password contains reserved URL
 characters such as `@`, `:`, `/`, `%`, or `#`, set an explicitly percent-encoded
 complete `MODELGATE_DATABASE_URL`; keep `MODELGATE_POSTGRES_PASSWORD` as the raw
 password used to initialize PostgreSQL.
+
+### Enterprise fail-closed mode
+
+`MODELGATE_ENTERPRISE_MODE=1` adds deployment checks; it does not merely reveal
+Dashboard pages. It requires PostgreSQL `verify-full`, secure admin cookies,
+dashboard-issued data-plane keys, explicit HTTPS allowed origins, explicit
+trusted proxies, a backup administrator username/email/password, and enabled
+CSRF protection. Validate the complete production environment before enabling
+it.
+
+```env
+MODELGATE_ENTERPRISE_MODE=1
+MODELGATE_DATABASE_TLS_MODE=verify-full
+MODELGATE_ADMIN_COOKIE_SECURE=1
+MODELGATE_REQUIRE_CONTROL_API_KEYS=1
+MODELGATE_ALLOWED_ORIGINS=https://modelgate.example.com
+MODELGATE_TRUSTED_PROXIES=10.0.0.0/8
+MODELGATE_BACKUP_ADMIN_USERNAME=breakglass-admin
+MODELGATE_BACKUP_ADMIN_EMAIL=breakglass@example.com
+MODELGATE_BACKUP_ADMIN_PASSWORD=<separate-strong-password>
+```
+
+## OIDC Dashboard Login
+
+OIDC is disabled when none of its core values are set. Once any core value is
+present, issuer, client ID, and the exact redirect URI are required:
+
+```env
+MODELGATE_OIDC_ISSUER=https://identity.example.com
+MODELGATE_OIDC_CLIENT_ID=modelgate
+MODELGATE_OIDC_CLIENT_SECRET=<secret-for-confidential-clients>
+MODELGATE_OIDC_REDIRECT_URI=https://modelgate.example.com/admin/auth/oidc/callback
+MODELGATE_ADMIN_COOKIE_SECURE=1
+```
+
+`MODELGATE_OIDC_LABEL` changes the login-button label. Claim names default to
+`preferred_username` and `email`. `MODELGATE_OIDC_AUTO_PROVISION=1` creates a
+local user only after a cryptographically verified identity is received;
+otherwise the identity must match an existing local account. HTTP issuer or
+redirect URLs are rejected except loopback development explicitly enabled with
+`MODELGATE_OIDC_ALLOW_INSECURE_HTTP=1`.
+
+## Smart Routing
+
+Smart routing defaults to `off`. Route groups and candidates live in the TOML
+`[routing]` section; environment variables can select `off`, `shadow`, or
+`active`, the default profile (`quality`, `balanced`, `economy`, `latency`), and
+an active canary percentage from 0 to 100. Shadow mode records the decision but
+preserves baseline routing. Active mode also preserves baseline behavior for
+requests outside the activation percentage. Validation rejects empty groups,
+missing Providers/models, duplicate candidates, and alias conflicts.
+
+See [`config.example.toml`](../config.example.toml) for the schema. Start in
+shadow mode, inspect recorded decision evidence, then raise the active
+percentage deliberately.
+
+## Request Ledger And Local Scheduling
+
+The relational ledger uses a 300-second lease and reconciles incomplete records
+every 60 seconds by default. `MODELGATE_LEDGER_LEASE_TTL_SECS` (minimum 30) and
+`MODELGATE_LEDGER_RECONCILE_INTERVAL_SECS` (minimum 5 and smaller than the
+lease) tune recovery. Shutdown waits up to
+`MODELGATE_FINALIZATION_DRAIN_TIMEOUT_SECONDS` (default 30, range 1–300) for
+pending finalizers.
+
+The current 40-user local scheduler baseline is intentionally fixed at one
+executing and two queued requests per user, global interactive/batch queues of
+16, overflow after 5 seconds, and strict wait of 60 seconds. Startup rejects
+other values in this release rather than presenting untested capacity as
+supported.
 
 ## Security And Network
 
@@ -361,7 +436,7 @@ is a validation error.
 | Rate-limit values/window | No | Yes |
 | Trusted proxies, health exposure, private/insecure-URL policy, CSRF/origin policy | No | Yes |
 | Admin bootstrap, session TTL, secure-cookie flag | No | Yes |
-| Storage backend or state paths | No | Yes |
+| PostgreSQL URL, TLS, or pool settings | No | Yes |
 
 Reload from the dashboard Operations tab or restart the service. A successful
 reload validates the new base snapshot but does not mutate `.env` or TOML.
@@ -396,3 +471,11 @@ unknown-model passthrough.
 
 Variables beginning `MODELGATE_TEST_` are test-only implementation details and
 are not supported deployment configuration.
+
+## ModelPort Environment Compatibility
+
+Service settings prefer `MODELGATE_*`. For a migration window, the backend and
+scripts also accept the corresponding legacy `MODELPORT_*` name when the
+preferred name is absent. If both are set, `MODELGATE_*` wins. Provider and
+client variables such as `OPENAI_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are not
+renamed by this compatibility layer.

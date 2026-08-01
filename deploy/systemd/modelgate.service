@@ -8,8 +8,6 @@ Wants=network-online.target
 Type=simple
 EnvironmentFile=/etc/modelgate/modelgate.env
 Environment=RUST_LOG=model_gate=info,tower_http=info
-Environment=MODELGATE_STATE_DIR=/var/lib/modelgate
-Environment=MODELGATE_CONTROL_STORE=/var/lib/modelgate/control-plane.json
 ExecStart=/usr/local/bin/model-gate
 WorkingDirectory=/var/lib/modelgate
 Restart=always

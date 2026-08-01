@@ -223,8 +223,9 @@ Stop writers before restore. The command saves the previous logical auth and
 control values next to the supplied backup path before replacing them. Auth and
 control are then replaced sequentially, not in one cross-document transaction;
 a second-write failure can require recovery from those saved values. For
-PostgreSQL deployments, also keep normal `pg_dump` backups; for JSON storage,
-back up the state directory with restrictive permissions.
+PostgreSQL deployments must also keep normal `pg_dump` backups. Older
+file-backed releases require the explicit [PostgreSQL upgrade](UPGRADE_POSTGRES.md)
+procedure before this branch is started.
 
 ## Provider Diagnosis
 
@@ -266,7 +267,7 @@ controlled local integration.
 | Provider is cooling down | Recent retryable/account failures; ordinary non-retryable 4xx responses do not trigger cooldown. Verify key, rate limit, and balance. |
 | Provider pool has no usable credential | `failover`/`round_robin` fail closed when every credential is disabled, cooling down, or missing its environment value; repair the pool or verify the next Provider candidate. |
 | Dashboard cross-origin failure | Use a same-origin reverse proxy; `MODELGATE_ALLOWED_ORIGINS` is not a CORS switch. |
-| State write latency grows | Lower usage retention or move from JSON files to PostgreSQL; complete-document writes remain synchronous. |
+| State write latency grows | Lower retained control data and inspect PostgreSQL latency/contention; auth/control document writes remain synchronous. |
 
 ## Current Operational Limits
 
