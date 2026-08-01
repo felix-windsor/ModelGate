@@ -9,6 +9,7 @@ import {
   customRangeError,
   currentLogFilters,
   dashboardTrendParams,
+  firstRunSetupSteps,
 } from './dashboard-data'
 import type { RequestLog } from '@/types'
 
@@ -54,6 +55,19 @@ describe('dashboard data helpers', () => {
 
     expect(new Date(filters.dateFrom ?? '').getTime()).toBe(now - DAY_MS)
     expect(new Date(filters.dateTo ?? '').getTime()).toBe(now)
+  })
+
+  it('derives first-run progress only from backend-backed counters', () => {
+    const steps = firstRunSetupSteps({
+      totalProviders: 1,
+      activeProviders: 1,
+      totalModels: 2,
+      apiKeysActive: 0,
+      totalRequests: 0,
+    })
+
+    expect(steps.map((step) => step.done)).toEqual([true, true, false, false])
+    expect(steps.map((step) => step.to)).toEqual(['/models', '/models', '/api-keys', '/logs'])
   })
 
   it('aggregates model usage and prefers totalTokens supplied by the backend', () => {

@@ -288,3 +288,14 @@ export function statusText(status: DashboardStats['providerHealth'][number]['sta
   if (status === 'cooldown') return '冷却'
   return '不可用'
 }
+
+export function firstRunSetupSteps(stats: Pick<DashboardStats,
+  'totalProviders' | 'activeProviders' | 'totalModels' | 'apiKeysActive' | 'totalRequests'
+>) {
+  return [
+    { title: '接入 Provider', detail: '配置上游地址与凭证', done: stats.totalProviders > 0, to: '/models' },
+    { title: '确认模型路由', detail: '发现模型并检查默认路由', done: stats.activeProviders > 0 && stats.totalModels > 0, to: '/models' },
+    { title: '签发客户端密钥', detail: '绑定用户、项目与最小权限', done: (stats.apiKeysActive || 0) > 0, to: '/api-keys' },
+    { title: '验证首个请求', detail: '调用后在日志中核对路由', done: stats.totalRequests > 0, to: '/logs' },
+  ]
+}

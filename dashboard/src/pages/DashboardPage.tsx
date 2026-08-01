@@ -19,6 +19,7 @@ import {
   computeTrend,
   customRangeError,
   dashboardTrendParams,
+  firstRunSetupSteps,
   formatChartTime,
   formatPercentValue,
   formatRate,
@@ -589,6 +590,48 @@ function OperationalStat({ label, value, detail }: { label: string; value: strin
   )
 }
 
+function FirstRunGuide({ stats }: { stats: DashboardStats }) {
+  const isAdmin = useAuthStore((state) => state.currentUser?.role === 'admin')
+  if (!isAdmin) {
+    return (
+      <Card className="border-dashed">
+        <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-semibold">还没有请求记录</p>
+            <p className="mt-1 text-sm text-muted-foreground">查看管理员分配的客户端密钥与可用模型，然后发送首个请求。</p>
+          </div>
+          <Button asChild variant="outline"><Link to="/api-keys">查看我的客户端密钥</Link></Button>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  const steps = firstRunSetupSteps(stats)
+
+  return (
+    <Card className="border-primary/20 bg-primary/[0.025]">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">完成首次接入</CardTitle>
+        <p className="text-sm text-muted-foreground">按顺序完成上游、路由、访问凭据和请求验证。</p>
+      </CardHeader>
+      <CardContent className="grid gap-3 pt-0 sm:grid-cols-2 xl:grid-cols-4">
+        {steps.map((step, index) => (
+          <Link key={step.title} to={step.to} className="group rounded-lg border bg-background p-3 transition-colors hover:border-primary/40 hover:bg-primary/[0.03]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">步骤 {index + 1}</span>
+              {step.done
+                ? <CheckCircle2 className="h-4 w-4 text-success" />
+                : <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />}
+            </div>
+            <p className="mt-2 text-sm font-semibold">{step.title}</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">{step.detail}</p>
+          </Link>
+        ))}
+      </CardContent>
+    </Card>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Main page
 // ---------------------------------------------------------------------------
@@ -737,6 +780,8 @@ export function DashboardPage() {
           error={rangeError}
         />
       </div>
+
+      {stats.totalRequests === 0 && <FirstRunGuide stats={stats} />}
 
       {(stats.rangeDataEstimated || stats.rangeDataAtRetentionLimit) && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
