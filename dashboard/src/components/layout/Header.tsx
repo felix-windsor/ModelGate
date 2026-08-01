@@ -32,10 +32,10 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
 
   // Keyboard shortcut hint for command palette
   const [isMac] = useState(() => navigator.platform.includes('Mac'))
-  const openCommandPalette = () => document.dispatchEvent(new CustomEvent('modelport:open-command-palette'))
+  const openCommandPalette = () => document.dispatchEvent(new CustomEvent('modelgate:open-command-palette'))
 
   return (
-    <header className="flex h-14 items-center justify-between border-b border-border/70 bg-background/86 px-4 backdrop-blur-xl md:px-6">
+    <header className="flex h-[64px] shrink-0 items-center justify-between border-b border-border bg-card px-4 md:px-6 lg:px-8">
       <div className="flex items-center gap-3 min-w-0">
         {isMobile && (
           <Button
@@ -54,7 +54,7 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
           <BreadcrumbNav />
         </div>
         {isMockMode && (
-          <span className="shrink-0 rounded-full border border-amber-200/80 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:border-amber-900/70 dark:bg-amber-950/45 dark:text-amber-300">
+          <span className="shrink-0 rounded-md border border-warning/30 bg-warning/10 px-2 py-1 text-[10px] font-medium text-warning">
             演示数据
           </span>
         )}
@@ -62,21 +62,19 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
 
       <div className="flex items-center gap-1.5">
         {/* Command palette trigger */}
-        {!isMobile && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 gap-2 text-xs text-muted-foreground"
-            onClick={openCommandPalette}
-            aria-label="打开快速导航"
-          >
-            <Search className="h-3.5 w-3.5" />
-            <span>快速跳转</span>
-            <kbd className="pointer-events-none ml-1 select-none rounded border border-border/75 bg-muted/70 px-1.5 font-mono text-[10px] font-medium">
-              {isMac ? '⌘' : 'Ctrl+'}K
-            </kbd>
-          </Button>
-        )}
+        <Button
+          variant="outline"
+          size="sm"
+          className="hidden h-9 min-w-48 justify-start gap-2 border-border/90 bg-card/80 text-xs text-muted-foreground md:flex"
+          onClick={openCommandPalette}
+          aria-label="打开快速导航"
+        >
+          <Search className="h-3.5 w-3.5" />
+          <span>快速跳转</span>
+          <kbd className="pointer-events-none ml-auto select-none rounded border bg-muted px-1.5 py-0.5 text-[10px] font-medium">
+            {isMac ? '⌘' : 'Ctrl+'}K
+          </kbd>
+        </Button>
 
         {isMobile && (
           <Button variant="ghost" size="icon" className="h-8 w-8" onClick={openCommandPalette} aria-label="打开快速导航">
@@ -110,9 +108,9 @@ export function Header({ onMenuClick, isMobile, mobileMenuOpen }: HeaderProps) {
         {/* User menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="relative h-8 w-8 rounded-full" aria-label="打开账户菜单">
-              <Avatar className="h-8 w-8 border border-primary/15 ring-2 ring-primary/10">
-                <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
+            <Button variant="ghost" className="relative h-8 w-8 rounded-md" aria-label="打开账户菜单">
+              <Avatar className="h-8 w-8 rounded-md border border-border">
+                <AvatarFallback className="rounded-md bg-accent text-xs font-semibold text-accent-foreground">
                   {currentUser?.username?.charAt(0).toUpperCase() || 'U'}
                 </AvatarFallback>
               </Avatar>

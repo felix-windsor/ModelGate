@@ -65,17 +65,20 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
       <aside
         aria-label="主导航"
         className={cn(
-          'flex h-screen flex-col border-r border-sidebar-border/75 bg-sidebar/92 backdrop-blur-xl text-sidebar-foreground transition-all duration-200',
-          isCollapsed ? 'w-14' : mobile ? 'w-64' : 'w-56',
+          'flex h-screen flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200',
+          isCollapsed ? 'w-12' : mobile ? 'w-[240px]' : 'w-52',
         )}
       >
         {/* Logo */}
-        <div className="flex h-14 items-center gap-2.5 border-b border-sidebar-border/70 px-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/60 bg-primary text-primary-foreground shadow-[0_4px_12px_oklch(0.35_0.08_185/0.14)]">
-            <BrandMark className="h-4 w-4" />
+        <div className={cn('flex h-[64px] items-center border-b border-sidebar-border', isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3')}>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+            <BrandMark className="h-[18px] w-[18px]" />
           </div>
           {!isCollapsed && (
-            <span className="text-lg font-bold tracking-tight">ModelGate</span>
+            <div className="min-w-0">
+              <span className="block text-[14px] font-semibold tracking-tight text-foreground">ModelGate</span>
+              <span className="mt-0.5 block text-[9px] text-muted-foreground">Gateway Control</span>
+            </div>
           )}
           {mobile && (
             <Button variant="ghost" size="icon" onClick={onNavigate} className="ml-auto h-8 w-8" aria-label="关闭导航菜单">
@@ -86,14 +89,14 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
 
         {/* Navigation */}
         <ScrollArea className="flex-1 py-3">
-          <nav className="flex flex-col gap-3 px-2">
+          <nav className={cn('flex flex-col gap-4', isCollapsed ? 'px-1.5' : 'px-2')}>
             {NAV_SECTIONS.map((section) => {
               const sectionItems = navItems.filter((item) => item.section === section)
               if (sectionItems.length === 0) return null
               return (
                 <div key={section} className="space-y-1">
                   {!isCollapsed && (
-                    <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-sidebar-foreground/40">
+                    <p className="px-2 pb-1 text-[11px] font-medium text-muted-foreground">
                       {section}
                     </p>
                   )}
@@ -109,17 +112,18 @@ export function Sidebar({ onNavigate, mobile = false }: SidebarProps) {
                   to={item.path}
                   onClick={onNavigate}
                   className={cn(
-                    'group relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-[color,background-color] duration-150 before:absolute before:left-0 before:h-5 before:w-0.5 before:rounded-full before:bg-transparent before:transition-colors',
+                    'group relative flex h-9 items-center rounded-md text-[13px] font-medium transition-colors duration-150',
+                    isCollapsed ? 'justify-center px-0' : 'gap-2.5 px-2',
                     isActive
-                      ? 'bg-sidebar-accent/85 text-sidebar-primary before:bg-sidebar-primary'
-                      : 'text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
+                      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                      : 'text-sidebar-foreground/75 hover:bg-muted hover:text-foreground',
                   )}
                 >
                   {Icon && (
                     <Icon
                       className={cn(
                         'h-4 w-4 shrink-0 transition-colors',
-                        isActive ? 'text-sidebar-primary' : 'text-sidebar-foreground/50 group-hover:text-sidebar-foreground/80',
+                        isActive ? 'text-sidebar-primary' : 'text-sidebar-foreground/55 group-hover:text-foreground',
                       )}
                     />
                   )}

@@ -5,7 +5,19 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DialogTitle } from '@/components/ui/dialog'
 import { NAV_SECTIONS, navItemsForRole } from '@/lib/constants'
 import { useAuthStore } from '@/stores'
-import { Search, LayoutDashboard, KeyRound, Users, Gauge, Boxes, ScrollText, Settings } from 'lucide-react'
+import {
+  BookOpen,
+  Boxes,
+  Gauge,
+  KeyRound,
+  LayoutDashboard,
+  Scale,
+  ScrollText,
+  Search,
+  Settings,
+  ShieldCheck,
+  Users,
+} from 'lucide-react'
 
 const iconMap: Record<string, React.ElementType> = {
   LayoutDashboard,
@@ -15,6 +27,9 @@ const iconMap: Record<string, React.ElementType> = {
   Boxes,
   ScrollText,
   Settings,
+  ShieldCheck,
+  BookOpen,
+  Scale,
 }
 
 export function CommandPalette() {
