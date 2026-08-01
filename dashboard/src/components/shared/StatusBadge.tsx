@@ -6,29 +6,30 @@ interface StatusBadgeProps {
 }
 
 const statusConfig: Record<string, { label: string; className: string }> = {
-  active: { label: '活跃', className: 'border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300' },
-  disabled: { label: '禁用', className: 'border-slate-200/80 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300' },
-  suspended: { label: '已暂停', className: 'border-red-200/80 bg-red-50 text-red-700 dark:border-red-900/70 dark:bg-red-950/45 dark:text-red-300' },
-  success: { label: '成功', className: 'border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300' },
-  error: { label: '错误', className: 'border-red-200/80 bg-red-50 text-red-700 dark:border-red-900/70 dark:bg-red-950/45 dark:text-red-300' },
-  timeout: { label: '超时', className: 'border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-900/70 dark:bg-amber-950/45 dark:text-amber-300' },
-  healthy: { label: '健康', className: 'border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300' },
-  degraded: { label: '降级', className: 'border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-900/70 dark:bg-amber-950/45 dark:text-amber-300' },
-  down: { label: '离线', className: 'border-red-200/80 bg-red-50 text-red-700 dark:border-red-900/70 dark:bg-red-950/45 dark:text-red-300' },
-  inactive: { label: '未激活', className: 'border-slate-200/80 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300' },
-  revoked: { label: '已吊销', className: 'border-red-200/80 bg-red-50 text-red-700 dark:border-red-900/70 dark:bg-red-950/45 dark:text-red-300' },
-  pending_second_approval: { label: '待第二人审批', className: 'border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-900/70 dark:bg-amber-950/45 dark:text-amber-300' },
-  approved: { label: '已双人批准', className: 'border-blue-200/80 bg-blue-50 text-blue-700 dark:border-blue-900/70 dark:bg-blue-950/45 dark:text-blue-300' },
-  applied: { label: '已应用', className: 'border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300' },
+  active: { label: '活跃', className: 'border-success/25 bg-success/10 text-success' },
+  disabled: { label: '禁用', className: 'border-border bg-muted text-muted-foreground' },
+  suspended: { label: '已暂停', className: 'border-destructive/25 bg-destructive/10 text-destructive' },
+  success: { label: '成功', className: 'border-success/25 bg-success/10 text-success' },
+  error: { label: '错误', className: 'border-destructive/25 bg-destructive/10 text-destructive' },
+  timeout: { label: '超时', className: 'border-warning/25 bg-warning/10 text-warning' },
+  healthy: { label: '健康', className: 'border-success/25 bg-success/10 text-success' },
+  degraded: { label: '降级', className: 'border-warning/25 bg-warning/10 text-warning' },
+  cooldown: { label: '冷却', className: 'border-cooldown/25 bg-cooldown/10 text-cooldown' },
+  down: { label: '离线', className: 'border-destructive/25 bg-destructive/10 text-destructive' },
+  inactive: { label: '未激活', className: 'border-border bg-muted text-muted-foreground' },
+  revoked: { label: '已吊销', className: 'border-destructive/25 bg-destructive/10 text-destructive' },
+  pending_second_approval: { label: '待第二人审批', className: 'border-warning/25 bg-warning/10 text-warning' },
+  approved: { label: '已双人批准', className: 'border-info/25 bg-info/10 text-info' },
+  applied: { label: '已应用', className: 'border-success/25 bg-success/10 text-success' },
 }
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
-  const config = statusConfig[status] || { label: status, className: 'border-border bg-muted/55 text-muted-foreground' }
+  const config = statusConfig[status] || { label: status, className: 'border-border bg-muted text-muted-foreground' }
 
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 before:h-1.5 before:w-1.5 before:shrink-0 before:rounded-full before:bg-current before:opacity-70",
+        "inline-flex h-5 items-center rounded border px-2 text-[10px] font-medium",
         config.className,
         className
       )}

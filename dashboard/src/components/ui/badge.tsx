@@ -8,19 +8,19 @@ const Badge = React.forwardRef<
   }
 >(({ className, variant = 'default', ...props }, ref) => {
   const variants: Record<string, string> = {
-    default: "border-primary/20 bg-primary/10 text-primary dark:bg-primary/15",
-    secondary: "border-border/70 bg-secondary/80 text-secondary-foreground",
-    destructive: "border-red-200/80 bg-red-50 text-red-700 dark:border-red-900/70 dark:bg-red-950/45 dark:text-red-300",
-    outline: "border-border/85 bg-background/70 text-foreground/80",
-    success: "border-emerald-200/80 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/45 dark:text-emerald-300",
-    warning: "border-amber-200/80 bg-amber-50 text-amber-700 dark:border-amber-900/70 dark:bg-amber-950/45 dark:text-amber-300",
+    default: "border-primary/20 bg-primary/10 text-[#0369a1] dark:text-sky-300",
+    secondary: "border-border bg-secondary text-secondary-foreground",
+    destructive: "border-destructive/20 bg-destructive/10 text-destructive",
+    outline: "border-border bg-card text-foreground",
+    success: "border-success/20 bg-success/10 text-green-700 dark:text-green-300",
+    warning: "border-warning/20 bg-warning/10 text-amber-700 dark:text-amber-300",
   }
 
   return (
     <div
       ref={ref}
       className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 transition-colors focus:outline-none focus:ring-[3px] focus:ring-ring/20",
+        "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
         variants[variant],
         className
       )}
