@@ -2,7 +2,6 @@ import { Outlet } from 'react-router'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import { CommandPalette } from '@/components/shared/CommandPalette'
-import { cn } from '@/lib/utils'
 import { Toaster } from 'sonner'
 import { useEffect, useState } from 'react'
 
@@ -31,10 +30,10 @@ export function AppLayout() {
   }, [mobileOpen])
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-muted/10">
+    <div className="flex h-dvh overflow-hidden bg-background">
       <a
         href="#main-content"
-        className="fixed left-3 top-3 z-[100] -translate-y-20 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-lg transition-transform focus:translate-y-0"
+        className="fixed left-3 top-3 z-[100] -translate-y-20 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-md transition-transform focus:translate-y-0"
       >
         跳到主要内容
       </a>
@@ -43,25 +42,22 @@ export function AppLayout() {
         <button
           type="button"
           aria-label="关闭导航菜单"
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm animate-fade-in"
+          className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] animate-fade-in"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
       {/* Sidebar */}
-      {isMobile ? (
+      {isMobile && mobileOpen ? (
         <div
           id="mobile-navigation"
-          className={cn(
-            'fixed inset-y-0 left-0 z-50 transition-transform duration-300',
-            mobileOpen ? 'translate-x-0' : '-translate-x-full',
-          )}
+          className="fixed inset-y-0 left-0 z-50 animate-slide-in-left"
         >
           <Sidebar mobile onNavigate={() => setMobileOpen(false)} />
         </div>
-      ) : (
+      ) : !isMobile ? (
         <Sidebar />
-      )}
+      ) : null}
 
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -70,8 +66,8 @@ export function AppLayout() {
           isMobile={isMobile}
           mobileMenuOpen={mobileOpen}
         />
-        <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto px-4 py-5 outline-none md:px-6 md:py-6">
-          <div className="mx-auto w-full max-w-[1600px]">
+        <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto px-4 py-5 outline-none md:px-6 md:py-6 lg:px-8">
+          <div className="mx-auto w-full max-w-[1560px]">
             <Outlet />
           </div>
         </main>

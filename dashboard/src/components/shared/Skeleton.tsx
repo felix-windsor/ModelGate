@@ -8,7 +8,7 @@ export function Skeleton({ className }: SkeletonProps) {
   return (
     <div
       className={cn(
-        'rounded-md bg-muted animate-shimmer bg-gradient-to-r from-muted via-muted/50 to-muted',
+        'rounded-md bg-muted animate-shimmer bg-gradient-to-r from-muted via-background/60 to-muted bg-[length:200%_100%]',
         className
       )}
     />
