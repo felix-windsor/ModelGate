@@ -43,7 +43,7 @@ export function CommandPalette() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="overflow-hidden p-0 gap-0 max-w-lg">
         <DialogTitle className="sr-only">快速导航</DialogTitle>
-        <Command className="rounded-lg border shadow-md" shouldFilter>
+        <Command className="rounded-lg bg-popover" shouldFilter>
           <div className="flex items-center border-b px-3">
             <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
             <Command.Input
@@ -67,7 +67,7 @@ export function CommandPalette() {
                       navigate(item.path)
                       setOpen(false)
                     }}
-                    className="relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none aria-selected:bg-accent aria-selected:text-accent-foreground"
+                    className="relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-2 text-sm outline-none aria-selected:bg-accent aria-selected:text-accent-foreground"
                   >
                     {Icon && <Icon className="h-4 w-4" />}
                     {item.label}

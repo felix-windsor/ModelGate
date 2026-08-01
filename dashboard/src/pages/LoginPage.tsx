@@ -1,165 +1,29 @@
-import { useEffect, useState, type ElementType } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { useAuthStore } from '@/stores'
+import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole, Server, ShieldCheck, UserRound } from 'lucide-react'
+import { BrandMark } from '@/components/brand/BrandMark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { useAuthStore } from '@/stores'
 import {
-  Boxes,
-  Cloud,
-  Code2,
-  Database,
-  Eye,
-  EyeOff,
-  Globe,
-  KeyRound,
-  Layers3,
-  Loader2,
-  Network,
-  Package,
-  Plug,
-  ShieldCheck,
-  Shuffle,
-  UserRound,
-  Wrench,
-  Zap,
-} from 'lucide-react'
+  BRAND_STORAGE_KEYS,
+  LEGACY_BRAND_STORAGE_KEYS,
+  consumeMigratedStorage,
+  readMigratedStorage,
+} from '@/lib/brand-storage'
 
-function ClientItem({
-  icon: Icon,
-  title,
-}: {
-  icon: ElementType
-  title: string
-}) {
-  return (
-    <div className="flex min-w-0 items-center gap-2.5 rounded-md px-2 py-2 text-xs text-slate-300">
-      <Icon className="h-3.5 w-3.5 shrink-0 text-cyan-200" />
-      <span className="truncate">{title}</span>
-    </div>
-  )
-}
-
-function ProviderItem({
-  label,
-  icon: Icon,
-  tone,
-}: {
-  label: string
-  icon: ElementType
-  tone: string
-}) {
-  return (
-    <div className="flex min-w-0 items-center gap-2 rounded-md border border-white/[0.08] bg-white/[0.045] px-2.5 py-2">
-      <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${tone}`}>
-        <Icon className="h-3.5 w-3.5" />
-      </div>
-      <span className="truncate text-xs font-medium text-slate-200">{label}</span>
-    </div>
-  )
-}
-
-function CapabilityCell({
-  icon: Icon,
-  label,
-  tone = 'cyan',
-}: {
-  icon: ElementType
-  label: string
-  tone?: 'cyan' | 'blue' | 'amber' | 'emerald' | 'slate'
-}) {
-  const toneClass = {
-    cyan: 'text-cyan-200',
-    blue: 'text-blue-200',
-    amber: 'text-amber-200',
-    emerald: 'text-emerald-200',
-    slate: 'text-slate-300',
-  }[tone]
-
-  return (
-    <div className="flex min-w-0 flex-col items-center justify-center gap-2 border-r border-white/[0.10] px-3 py-3 last:border-r-0">
-      <Icon className={`h-4 w-4 ${toneClass}`} />
-      <span className="max-w-full text-center text-[11px] leading-4 text-slate-300">{label}</span>
-    </div>
-  )
-}
-
-function GatewayTopology() {
-  return (
-    <div className="relative mx-auto h-[390px] w-full max-w-[780px]">
-      <svg
-        className="pointer-events-none absolute inset-0 h-full w-full"
-        viewBox="0 0 780 390"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path d="M190 142 C262 142 298 174 348 174" stroke="rgba(34,211,238,0.38)" />
-        <path d="M190 190 C264 190 302 194 348 194" stroke="rgba(125,211,252,0.30)" />
-        <path d="M190 238 C262 238 298 214 348 214" stroke="rgba(168,85,247,0.27)" />
-        <path d="M432 174 C482 174 518 142 590 142" stroke="rgba(251,191,36,0.42)" />
-        <path d="M432 194 C486 194 522 190 590 190" stroke="rgba(34,211,238,0.36)" />
-        <path d="M432 214 C482 214 518 238 590 238" stroke="rgba(129,140,248,0.34)" />
-        <path d="M390 78 L390 139" stroke="rgba(251,191,36,0.24)" />
-        <path d="M390 249 L390 306" stroke="rgba(34,211,238,0.24)" />
-        <circle cx="270" cy="166" r="3" fill="#67e8f9" />
-        <circle cx="285" cy="166" r="3" fill="#93c5fd" />
-        <circle cx="516" cy="166" r="3" fill="#fde047" />
-        <circle cx="532" cy="166" r="3" fill="#67e8f9" />
-        <circle cx="516" cy="232" r="3" fill="#67e8f9" />
-        <circle cx="532" cy="232" r="3" fill="#c4b5fd" />
-      </svg>
-
-      <div className="absolute left-0 top-1/2 w-[180px] -translate-y-1/2 rounded-lg border border-cyan-100/[0.14] bg-[#141f2c]/90 p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.26)]">
-        <div className="mb-2.5 flex items-center gap-2 px-2 text-xs font-semibold text-cyan-100">
-          <Network className="h-3.5 w-3.5" />
-          Client Apps
-        </div>
-        <div className="space-y-0.5">
-          <ClientItem icon={Plug} title="IDE / Plugins" />
-          <ClientItem icon={Globe} title="Web / Mobile" />
-          <ClientItem icon={Package} title="Third-party Apps" />
-          <ClientItem icon={Code2} title="Custom Clients" />
-        </div>
-      </div>
-
-      <div className="absolute left-1/2 top-1/2 flex h-[142px] w-[142px] -translate-x-1/2 -translate-y-1/2 rotate-45 items-center justify-center rounded-[24px] border border-cyan-200/55 bg-[#102330] shadow-[0_0_54px_rgba(34,211,238,0.26)]">
-        <div className="-rotate-45 text-center">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-cyan-300/[0.10] text-cyan-100">
-            <Zap className="h-6 w-6" />
-          </div>
-          <p className="mt-2 text-sm font-semibold text-white">ModelGate</p>
-          <p className="mt-0.5 text-[11px] text-cyan-200">Gateway</p>
-        </div>
-      </div>
-
-      <div className="absolute left-1/2 top-8 -translate-x-1/2 rounded-md border border-amber-200/20 bg-amber-200/[0.10] px-3 py-2 text-[11px] text-amber-100">
-        Policy & Guardrails
-      </div>
-      <div className="absolute bottom-7 left-1/2 -translate-x-1/2 rounded-md border border-white/[0.10] bg-[#151b26]/95 px-3 py-2 text-[11px] text-slate-300 shadow-[0_12px_28px_rgba(0,0,0,0.2)]">
-        Routing · Load Balancing · Limits
-      </div>
-
-      <div className="absolute right-0 top-1/2 w-[190px] -translate-y-1/2 rounded-lg border border-cyan-100/[0.14] bg-[#141f2c]/90 p-3.5 shadow-[0_20px_54px_rgba(0,0,0,0.26)]">
-        <div className="mb-3 flex items-center gap-2 px-1 text-xs font-semibold text-cyan-100">
-          <Cloud className="h-3.5 w-3.5" />
-          Provider Pool
-        </div>
-        <div className="space-y-2">
-          <ProviderItem label="OpenAI" icon={Zap} tone="bg-emerald-300/10 text-emerald-200" />
-          <ProviderItem label="Anthropic" icon={Boxes} tone="bg-violet-300/10 text-violet-200" />
-          <ProviderItem label="Gemini" icon={Globe} tone="bg-blue-300/10 text-blue-200" />
-          <ProviderItem label="Local Models" icon={Database} tone="bg-cyan-300/10 text-cyan-200" />
-          <ProviderItem label="Custom" icon={Layers3} tone="bg-amber-300/10 text-amber-200" />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function readSessionValue(key: string): string {
+function readLocalValue(key: string, legacyKey: string): string {
   try {
-    return window.sessionStorage.getItem(key) || ''
+    return readMigratedStorage(window.localStorage, key, legacyKey) || ''
+  } catch {
+    return ''
+  }
+}
+
+function consumeSessionValue(key: string, legacyKey: string): string {
+  try {
+    return consumeMigratedStorage(window.sessionStorage, key, legacyKey)
   } catch {
     return ''
   }
@@ -171,15 +35,24 @@ function safeReturnPath(value: string | null | undefined): string {
 }
 
 export function LoginPage() {
-  const [username, setUsername] = useState(() => window.localStorage.getItem('modelgate_last_username') || '')
+  const [username, setUsername] = useState(() => readLocalValue(
+    BRAND_STORAGE_KEYS.lastUsername,
+    LEGACY_BRAND_STORAGE_KEYS.lastUsername,
+  ))
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [capsLock, setCapsLock] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [sessionNotice] = useState(() => readSessionValue('modelgate_auth_notice'))
-  const [storedReturnTo] = useState(() => readSessionValue('modelgate_return_to'))
-  const login = useAuthStore((s) => s.login)
+  const [sessionNotice] = useState(() => consumeSessionValue(
+    BRAND_STORAGE_KEYS.authNotice,
+    LEGACY_BRAND_STORAGE_KEYS.authNotice,
+  ))
+  const [storedReturnTo] = useState(() => consumeSessionValue(
+    BRAND_STORAGE_KEYS.returnTo,
+    LEGACY_BRAND_STORAGE_KEYS.returnTo,
+  ))
+  const login = useAuthStore((state) => state.login)
   const navigate = useNavigate()
   const location = useLocation()
   const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from
@@ -188,15 +61,15 @@ export function LoginPage() {
 
   useEffect(() => {
     try {
-      window.sessionStorage.removeItem('modelgate_auth_notice')
-      window.sessionStorage.removeItem('modelgate_return_to')
+      window.sessionStorage.removeItem(BRAND_STORAGE_KEYS.authNotice)
+      window.sessionStorage.removeItem(BRAND_STORAGE_KEYS.returnTo)
     } catch {
       // Session storage can be unavailable in hardened browser contexts.
     }
   }, [])
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault()
     if (!username.trim() || !password) {
       setError('请输入用户名和密码')
       return
@@ -204,10 +77,9 @@ export function LoginPage() {
 
     setLoading(true)
     setError('')
-
     try {
       await login(username.trim(), password)
-      window.localStorage.setItem('modelgate_last_username', username.trim())
+      window.localStorage.setItem(BRAND_STORAGE_KEYS.lastUsername, username.trim())
       navigate(returnTo, { replace: true })
     } catch {
       setError('登录失败，请检查用户名或密码')
@@ -217,146 +89,111 @@ export function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#eef3f7] bg-[linear-gradient(to_right,rgba(15,23,42,0.045)_1px,transparent_1px),linear-gradient(to_bottom,rgba(15,23,42,0.04)_1px,transparent_1px)] [background-size:52px_52px] px-5 py-8 sm:px-8">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_24%_18%,rgba(34,211,238,0.12),transparent_32%),radial-gradient(circle_at_82%_18%,rgba(14,165,233,0.10),transparent_30%),linear-gradient(180deg,rgba(255,255,255,0.72),rgba(226,232,240,0.72))]" />
-      <Card className="relative grid h-auto min-h-[560px] w-full max-w-[1380px] overflow-hidden border-slate-200/80 bg-[#f8fbfd] shadow-[0_32px_90px_rgba(15,23,42,0.16)] lg:min-h-[730px] lg:grid-cols-[1.42fr_0.88fr]">
-        <div className="relative hidden min-h-[730px] flex-col justify-between overflow-hidden bg-[#08111b] p-10 text-white xl:p-12 lg:flex">
-          <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(148,163,184,0.055)_1px,transparent_1px),linear-gradient(to_bottom,rgba(148,163,184,0.045)_1px,transparent_1px)] [background-size:48px_48px]" />
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-52 bg-[radial-gradient(circle_at_54%_18%,rgba(34,211,238,0.13),transparent_42%)]" />
+    <main className="grid min-h-dvh bg-background text-foreground lg:grid-cols-[minmax(0,1.08fr)_minmax(440px,0.92fr)]">
+      <section className="relative hidden min-h-dvh flex-col overflow-hidden border-r border-border bg-muted/55 px-10 py-8 lg:flex xl:px-16 xl:py-12">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+            <BrandMark className="h-6 w-6" />
+          </div>
+          <div>
+            <strong className="block text-sm font-semibold tracking-tight">ModelGate</strong>
+            <span className="mt-0.5 block text-[10px] text-muted-foreground">LLM Gateway Control Plane</span>
+          </div>
+        </div>
 
-          <div className="relative">
-            <div className="flex items-start justify-between gap-6">
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06] text-cyan-100">
-                  <Zap className="h-6 w-6" />
-                </div>
-                <div>
-                  <p className="text-lg font-semibold text-white">ModelGate</p>
-                  <p className="text-sm text-slate-400">Admin Console</p>
-                </div>
+        <div className="my-auto w-full max-w-2xl">
+          <div className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-xs">
+            <span className="h-1.5 w-1.5 rounded-full bg-success" />
+            Self-hosted · Anthropic compatible
+          </div>
+          <h1 className="mt-5 max-w-xl text-[2.75rem] font-semibold leading-[1.12] tracking-[-0.04em] xl:text-5xl">
+            让每一次模型调用，都清晰、可控、可追溯。
+          </h1>
+          <p className="mt-5 max-w-xl text-sm leading-7 text-muted-foreground">
+            在同一个可信控制面中管理确定性路由、协议转换、配额治理和运行可观测性。
+          </p>
+
+          <div className="mt-9 rounded-xl border border-border bg-card p-5 shadow-sm">
+            <p className="text-xs font-medium text-muted-foreground">请求数据流</p>
+            <div className="mt-4 grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3">
+              <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-3 py-3 text-xs font-medium">
+                <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">Client</span>
               </div>
-              <div className="rounded-md border border-emerald-300/20 bg-emerald-300/[0.10] px-3 py-1.5 text-xs font-medium text-emerald-100">
-                local gateway
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+              <div className="flex min-w-0 items-center gap-2 rounded-lg border border-primary/30 bg-accent px-3 py-3 text-xs font-semibold text-accent-foreground">
+                <LockKeyhole className="h-4 w-4 shrink-0 text-primary" />
+                <span className="truncate">ModelGate</span>
+              </div>
+              <ArrowRight className="h-4 w-4 text-muted-foreground" />
+              <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-3 py-3 text-xs font-medium">
+                <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">Provider</span>
               </div>
             </div>
-          </div>
-
-          <div className="relative border-t border-cyan-100/[0.13] pt-9">
-            <GatewayTopology />
-          </div>
-
-          <div className="relative space-y-5">
-            <div className="grid overflow-hidden rounded-lg border border-white/[0.10] bg-white/[0.045] shadow-[0_18px_50px_rgba(0,0,0,0.18)] sm:grid-cols-3 xl:grid-cols-6">
-              <CapabilityCell icon={Code2} label="Anthropic-compatible" />
-              <CapabilityCell icon={Boxes} label="OpenAI-compatible" tone="blue" />
-              <CapabilityCell icon={Wrench} label="Tool Use" />
-              <CapabilityCell icon={Eye} label="Request Logs" tone="emerald" />
-              <CapabilityCell icon={Shuffle} label="Fallback" tone="amber" />
-              <CapabilityCell icon={Database} label="Local Models" />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4 text-xs leading-5">
-              <span className="font-medium text-slate-200">Local model routing gateway</span>
-              <span className="text-slate-500">Auth · Protocols · Tool Use · Fallback · Provider Health</span>
+            <div className="mt-4 grid grid-cols-3 divide-x divide-border border-t border-border pt-4 text-xs">
+              <div className="pr-4"><strong className="block font-semibold text-foreground">真实请求日志</strong><span className="mt-1 block text-muted-foreground">延迟与 Token 可下钻</span></div>
+              <div className="px-4"><strong className="block font-semibold text-foreground">确定性路由</strong><span className="mt-1 block text-muted-foreground">Alias 到凭证全链路</span></div>
+              <div className="pl-4"><strong className="block font-semibold text-foreground">边界清晰</strong><span className="mt-1 block text-muted-foreground">数据面与控制面隔离</span></div>
             </div>
           </div>
         </div>
 
-        <div className="relative flex min-h-[560px] items-center justify-center border-l border-slate-200 bg-[#f8fbfd] px-7 py-10 sm:px-10 lg:min-h-[730px]">
-          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(160deg,rgba(255,255,255,0.78),rgba(226,232,240,0.28)_54%,rgba(255,255,255,0.52))]" />
-          <div className="relative w-full max-w-[360px]">
-            <CardHeader className="items-center px-0 pb-8 text-center">
-              <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-200/45 bg-cyan-50 text-cyan-600">
-                <Zap className="h-5 w-5" />
-              </div>
-              <div className="space-y-1.5">
-                <p className="text-2xl font-semibold text-slate-950">ModelGate</p>
-                <p className="text-sm text-slate-500">大模型网关管理控制台</p>
-              </div>
-            </CardHeader>
+        <footer className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <ShieldCheck className="h-3.5 w-3.5 text-success" />
+          Data plane protected · Control plane isolated
+        </footer>
+      </section>
 
-            <CardContent className="px-0">
-              {sessionNotice && (
-                <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                  {sessionNotice}
-                </div>
-              )}
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="username" className="text-xs font-medium text-slate-700">用户名</Label>
-                  <div className="relative">
-                    <UserRound className="absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <Input
-                      id="username"
-                      type="text"
-                      placeholder="请输入用户名"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      disabled={loading}
-                      autoComplete="username"
-                      autoFocus={!username}
-                      aria-invalid={!!error}
-                      aria-describedby={error ? 'login-error' : undefined}
-                      className="h-11 rounded-lg border-slate-200 bg-white/90 pl-9 pr-4 text-sm text-slate-950 shadow-[0_8px_18px_rgba(15,23,42,0.05)] placeholder:text-slate-400 focus-visible:border-cyan-500/70 focus-visible:ring-cyan-500/15"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password" className="text-xs font-medium text-slate-700">密码</Label>
-                  <div className="relative">
-                    <KeyRound className="absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                    <Input
-                      id="password"
-                      type={showPassword ? 'text' : 'password'}
-                      placeholder="请输入密码"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      onKeyDown={(e) => setCapsLock(e.getModifierState('CapsLock'))}
-                      onKeyUp={(e) => setCapsLock(e.getModifierState('CapsLock'))}
-                      disabled={loading}
-                      autoComplete="current-password"
-                      autoFocus={!!username}
-                      aria-invalid={!!error}
-                      aria-describedby={error ? 'login-error' : capsLock ? 'caps-lock-warning' : undefined}
-                      className="h-11 rounded-lg border-slate-200 bg-white/90 pl-9 pr-10 text-sm text-slate-950 shadow-[0_8px_18px_rgba(15,23,42,0.05)] placeholder:text-slate-400 focus-visible:border-cyan-500/70 focus-visible:ring-cyan-500/15"
-                    />
-                    <button
-                      type="button"
-                      className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/30"
-                      onClick={() => setShowPassword((current) => !current)}
-                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  {capsLock && (
-                    <p id="caps-lock-warning" className="text-xs text-amber-700">大写锁定已开启</p>
-                  )}
-                  {error && (
-                    <p id="login-error" role="alert" aria-live="polite" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-                      {error}
-                    </p>
-                  )}
-                </div>
-                <Button
-                  type="submit"
-                  size="lg"
-                  className="mt-2 h-11 w-full rounded-lg bg-cyan-600 text-sm font-medium text-white shadow-[0_18px_38px_rgba(8,145,178,0.22)] hover:bg-cyan-500"
-                  disabled={loading}
-                >
-                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {loading ? '正在登录…' : '登录'}
-                </Button>
-                <div className="flex items-center gap-3 pt-3 text-xs text-slate-400">
-                  <div className="h-px flex-1 bg-slate-200" />
-                  <ShieldCheck className="h-4 w-4 text-slate-400" />
-                  <div className="h-px flex-1 bg-slate-200" />
-                </div>
-                <p className="text-center text-xs text-slate-500">连接当前 ModelGate 实例 · 会话 Cookie 鉴权</p>
-              </form>
-            </CardContent>
+      <section className="flex min-h-dvh items-center justify-center px-5 py-10 sm:px-10">
+        <div className="w-full max-w-[440px] rounded-xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <BrandMark className="h-5 w-5" />
+            </div>
+            <div><strong className="block text-sm font-semibold">ModelGate</strong><span className="text-[10px] text-muted-foreground">Gateway Control</span></div>
           </div>
+
+          <p className="text-xs font-medium text-primary">Control plane access</p>
+          <h2 className="mt-2 text-3xl font-semibold tracking-tight">欢迎回来</h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">使用控制台账号登录。数据面 Router Token 无法用于这里。</p>
+
+          {sessionNotice && (
+            <div role="status" className="mt-5 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-sm text-warning">
+              {sessionNotice}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+            <div className="space-y-2">
+              <Label htmlFor="username" className="text-xs font-medium">用户名</Label>
+              <div className="relative">
+                <UserRound className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input id="username" value={username} onChange={(event) => { setUsername(event.target.value); setError('') }} disabled={loading} autoComplete="username" autoFocus={!username} aria-invalid={!!error} aria-describedby={error ? 'login-error' : undefined} placeholder="请输入用户名" className="h-10 bg-background pl-9" />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="password" className="text-xs font-medium">密码</Label>
+              <div className="relative">
+                <KeyRound className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => { setPassword(event.target.value); setError('') }} onKeyDown={(event) => setCapsLock(event.getModifierState('CapsLock'))} onKeyUp={(event) => setCapsLock(event.getModifierState('CapsLock'))} disabled={loading} autoComplete="current-password" autoFocus={!!username} aria-invalid={!!error} aria-describedby={error ? 'login-error' : capsLock ? 'caps-lock-warning' : undefined} placeholder="请输入密码" className="h-10 bg-background pl-9 pr-10" />
+                <button type="button" onClick={() => setShowPassword((current) => !current)} aria-label={showPassword ? '隐藏密码' : '显示密码'} className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {capsLock && <p id="caps-lock-warning" className="text-xs text-warning">大写锁定已开启</p>}
+              {error && <p id="login-error" role="alert" aria-live="polite" className="rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">{error}</p>}
+            </div>
+
+            <Button type="submit" size="lg" className="h-10 w-full" disabled={loading}>
+              {loading ? '正在登录…' : '登录'}
+              {!loading && <ArrowRight className="h-4 w-4" />}
+            </Button>
+            <p className="flex items-start justify-center gap-2 text-center text-[11px] leading-5 text-muted-foreground"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />会话凭据存储于 HttpOnly Cookie，写操作受 CSRF 与同源策略保护。</p>
+          </form>
         </div>
-      </Card>
+      </section>
     </main>
   )
 }

@@ -166,7 +166,7 @@ export function ApiKeysPage() {
         setForm({ userId: '', name: '', group: '', teamId: '', allowedModels: '', allowedProviders: '' })
         if (key.key) {
           setNewKey(key.key)
-          toast.success('API 密钥已创建')
+          toast.success('客户端密钥已创建')
         } else {
           setShowCreateDialog(false)
           toast.error('密钥已创建，但服务端未返回完整密钥；请删除该密钥后重新创建')
@@ -222,12 +222,12 @@ export function ApiKeysPage() {
     if (apiKey.status === 'active') {
       if (!access.canRevoke) return
       setConfirmAction({
-        title: '禁用 API 密钥',
+        title: '禁用客户端密钥',
         description: `禁用后，${apiKey.name} 将无法继续调用 API。`,
         confirmLabel: '禁用',
         destructive: true,
         onConfirm: () => revokeApiKey.mutate(apiKey.id, {
-          onSuccess: () => toast.success('API 密钥已禁用'),
+          onSuccess: () => toast.success('客户端密钥已禁用'),
           onSettled: () => setConfirmAction(null),
           onError: (error) => toast.error(error instanceof Error ? error.message : '禁用密钥失败'),
         }),
@@ -244,7 +244,7 @@ export function ApiKeysPage() {
       keyId: apiKey.id,
       data: { status: 'active' },
     }, {
-      onSuccess: () => toast.success('API 密钥已恢复'),
+      onSuccess: () => toast.success('客户端密钥已恢复'),
       onError: (error) => toast.error(error instanceof Error ? error.message : '恢复密钥失败'),
     })
   }
@@ -277,7 +277,7 @@ export function ApiKeysPage() {
     }, {
       onSuccess: () => {
         closeEditDialog()
-        toast.success('API 密钥设置已保存')
+        toast.success('客户端密钥设置已保存')
       },
       onSettled: () => setConfirmAction(null),
       onError: (error) => toast.error(error instanceof Error ? error.message : '更新密钥失败'),
@@ -288,7 +288,7 @@ export function ApiKeysPage() {
     if (!editingKey || !editForm.name.trim()) return
     if (editingKey.status === 'active' && editForm.status === 'revoked') {
       setConfirmAction({
-        title: `禁用 API 密钥 ${editingKey.name}？`,
+        title: `禁用客户端密钥 ${editingKey.name}？`,
         description: '禁用立即生效，使用该密钥的客户端会停止调用；其他编辑内容也会同时保存。',
         confirmLabel: '保存并禁用',
         destructive: true,
@@ -333,7 +333,7 @@ export function ApiKeysPage() {
       confirmLabel: '永久删除',
       destructive: true,
       onConfirm: () => deleteApiKey.mutate(apiKey.id, {
-        onSuccess: () => toast.success('API 密钥已删除'),
+        onSuccess: () => toast.success('客户端密钥已删除'),
         onSettled: () => setConfirmAction(null),
         onError: (error) => toast.error(error instanceof Error ? error.message : '删除密钥失败'),
       }),
@@ -342,16 +342,16 @@ export function ApiKeysPage() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-md border bg-card p-4 shadow-sm">
+      <div className="rounded-lg border border-border bg-card p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight">API 密钥</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h1 className="text-3xl font-semibold leading-tight tracking-tight md:text-[2rem]">客户端密钥</h1>
+            <p className="mt-1.5 text-sm text-muted-foreground">
               {formatNumber(usableKeys)} 个可用 / {formatNumber(apiKeys.length)} 个总数 · 今日 {formatNumber(requestsToday)} 请求 · {formatNumber(tokensToday)} tokens
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" size="icon" onClick={() => refetch()} aria-label="刷新 API 密钥">
+            <Button variant="outline" size="icon" onClick={() => refetch()} aria-label="刷新客户端密钥">
               <RotateCw className="h-4 w-4" />
             </Button>
             {access.canCreate && (
@@ -369,7 +369,7 @@ export function ApiKeysPage() {
             <Input
               className="h-11 rounded-md bg-background pl-9"
               placeholder="搜索名称、用户、密钥标识或项目"
-              aria-label="搜索 API 密钥"
+              aria-label="搜索客户端密钥"
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value)
@@ -434,7 +434,7 @@ export function ApiKeysPage() {
         </div>
       </div>
 
-      {isError && <ErrorNotice message={`API 密钥加载失败：${errorMessage(error)}`} actionLabel="重新加载" onAction={() => void refetch()} />}
+      {isError && <ErrorNotice message={`客户端密钥加载失败：${errorMessage(error)}`} actionLabel="重新加载" onAction={() => void refetch()} />}
       {usersError && access.canCreate && <ErrorNotice message={`用户列表加载失败：${errorMessage(usersQueryError)}`} actionLabel="重试" onAction={() => void refetchUsers()} />}
       {teamsError && access.canManagePolicy && <ErrorNotice message={`项目列表加载失败：${errorMessage(teamsQueryError)}`} actionLabel="重试" onAction={() => void refetchTeams()} />}
 
@@ -489,14 +489,14 @@ export function ApiKeysPage() {
                   <TableCell colSpan={11} className="h-28">
                     <EmptyState
                       icon={KeyRound}
-                      title={isError ? '无法加载 API 密钥' : filtersActive ? '没有匹配的 API 密钥' : '暂无 API 密钥'}
+                          title={isError ? '无法加载客户端密钥' : filtersActive ? '没有匹配的客户端密钥' : '暂无客户端密钥'}
                       description={isError
                         ? '检查网络或服务状态后重新加载。'
                         : filtersActive
-                        ? '没有匹配的 API 密钥，请调整筛选条件'
+                        ? '没有匹配的客户端密钥，请调整筛选条件'
                         : isAdmin
-                          ? '点击「创建密钥」按钮签发第一个 API 密钥'
-                          : '当前账号没有可查看的 API 密钥'}
+                          ? '点击「创建密钥」按钮签发第一个客户端密钥'
+                          : '当前账号没有可查看的客户端密钥'}
                       action={isError
                         ? <Button variant="outline" onClick={() => void refetch()}>重新加载</Button>
                         : filtersActive ? <Button variant="outline" onClick={resetFilters}>清除筛选</Button> : undefined}
@@ -593,14 +593,14 @@ export function ApiKeysPage() {
 
           <div className="lg:hidden">
             {isLoading ? (
-              <div className="space-y-3 p-4" aria-label="正在加载 API 密钥">
+              <div className="space-y-3 p-4" aria-label="正在加载客户端密钥">
                 {Array.from({ length: 4 }).map((_, index) => <Skeleton key={index} className="h-44 w-full" />)}
               </div>
             ) : filteredKeys.length === 0 ? (
               <EmptyState
                 icon={KeyRound}
-                title={isError ? '无法加载 API 密钥' : filtersActive ? '没有匹配的 API 密钥' : '暂无 API 密钥'}
-                description={isError ? '检查网络或服务状态后重新加载。' : filtersActive ? '尝试清除筛选或更换关键词。' : isAdmin ? '创建第一把密钥并立即安全保存。' : '当前账号没有可查看的 API 密钥。'}
+                title={isError ? '无法加载客户端密钥' : filtersActive ? '没有匹配的客户端密钥' : '暂无客户端密钥'}
+                description={isError ? '检查网络或服务状态后重新加载。' : filtersActive ? '尝试清除筛选或更换关键词。' : isAdmin ? '创建第一把客户端密钥并立即安全保存。' : '当前账号没有可查看的客户端密钥。'}
                 action={isError
                   ? <Button variant="outline" onClick={() => void refetch()}>重新加载</Button>
                   : filtersActive ? <Button variant="outline" onClick={resetFilters}>清除筛选</Button> : undefined}
@@ -634,7 +634,7 @@ export function ApiKeysPage() {
               totalPages={keyWindow.totalPages}
               start={keyWindow.start}
               end={keyWindow.end}
-              totalLabel="个 API 密钥"
+              totalLabel="个客户端密钥"
               onPageChange={handleKeysPageChange}
               onPageSizeChange={handleKeysPageSizeChange}
             />
@@ -656,7 +656,7 @@ export function ApiKeysPage() {
         >
           <DialogContent>
           <DialogHeader>
-            <DialogTitle>创建 API 密钥</DialogTitle>
+            <DialogTitle>创建客户端密钥</DialogTitle>
             <DialogDescription>为可用用户签发密钥；访问范围留空时继承系统和项目策略。</DialogDescription>
           </DialogHeader>
 
@@ -666,10 +666,10 @@ export function ApiKeysPage() {
                 <p className="font-semibold">立即复制并安全保存</p>
                 <p className="mt-1">完整密钥只显示这一次。不要通过聊天、邮件或工单发送。</p>
               </div>
-              <Label htmlFor="new-api-key">新 API 密钥</Label>
+              <Label htmlFor="new-api-key">新客户端密钥</Label>
               <div className="flex gap-2">
                 <Input id="new-api-key" value={newKey} readOnly className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
-                <Button variant="outline" size="icon" onClick={() => void copyText(newKey, 'API 密钥')} aria-label="复制新 API 密钥">
+                <Button variant="outline" size="icon" onClick={() => void copyText(newKey, '客户端密钥')} aria-label="复制新客户端密钥">
                   <Copy className="h-4 w-4" />
                 </Button>
               </div>
@@ -757,7 +757,7 @@ export function ApiKeysPage() {
           <DialogContent className="max-h-[90vh] max-w-[640px] gap-0 overflow-hidden p-0 sm:rounded-2xl">
           <DialogHeader className="border-b px-7 py-5">
             <DialogTitle className="text-xl">编辑密钥</DialogTitle>
-            <DialogDescription className="sr-only">更新 API 密钥设置</DialogDescription>
+            <DialogDescription className="sr-only">更新客户端密钥设置</DialogDescription>
           </DialogHeader>
 
           <div className="max-h-[calc(90vh-146px)] space-y-5 overflow-y-auto px-7 py-5">

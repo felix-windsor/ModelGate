@@ -28,15 +28,15 @@ export function MetricCard({
 }: MetricCardProps) {
   if (loading) {
     return (
-      <Card className={cn('transition-all duration-200', className)}>
+      <Card className={className}>
         <CardContent className="p-4 sm:p-5">
           <div className="flex items-start gap-4">
-            <Skeleton className="h-10 w-10 shrink-0 rounded-lg" />
             <div className="min-w-0 flex-1 space-y-2">
               <Skeleton className="h-4 w-24" />
               <Skeleton className="h-8 w-28" />
               <Skeleton className="h-3 w-36" />
             </div>
+            <Skeleton className="h-8 w-8 shrink-0 rounded-md" />
           </div>
         </CardContent>
       </Card>
@@ -48,23 +48,17 @@ export function MetricCard({
   return (
     <Card
       className={cn(
-        'group transition-all duration-200 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-md',
+        'group transition-colors hover:border-slate-300 dark:hover:border-slate-600',
         className,
       )}
     >
       <CardContent className="p-4 sm:p-5">
-        <div className="flex items-start gap-2.5 sm:gap-4">
-          {Icon && (
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/20 sm:h-10 sm:w-10">
-              <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
-            </div>
-          )}
-
+        <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-end justify-between gap-3">
               <div className="min-w-0">
                 <p className="whitespace-nowrap text-xs font-medium text-muted-foreground sm:text-sm">{title}</p>
-                <div className="mt-2 whitespace-nowrap text-lg font-bold leading-tight tabular-nums tracking-tight sm:mt-3 sm:text-2xl">
+                <div className="mt-2 whitespace-nowrap text-xl font-semibold leading-tight tabular-nums tracking-tight sm:text-2xl">
                   {numericValue !== undefined ? (
                     <AnimatedNumber value={numericValue} />
                   ) : (
@@ -82,10 +76,10 @@ export function MetricCard({
                 {trend && (
                   <span
                     className={cn(
-                      'inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
+                      'inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium',
                       trend.value >= 0
-                        ? 'bg-green-500/10 text-green-600 dark:text-green-400'
-                        : 'bg-red-500/10 text-red-600 dark:text-red-400',
+                        ? 'bg-success/10 text-success'
+                        : 'bg-destructive/10 text-destructive',
                     )}
                   >
                     {trend.value >= 0 ? '↑' : '↓'} {Math.abs(trend.value)}%
@@ -95,6 +89,11 @@ export function MetricCard({
               </p>
             )}
           </div>
+          {Icon && (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent text-primary">
+              <Icon className="h-4 w-4" />
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>
