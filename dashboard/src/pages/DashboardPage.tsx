@@ -69,14 +69,14 @@ import {
 // ---------------------------------------------------------------------------
 
 const PIE_COLORS = [
-  'hsl(212 86% 48%)',
-  'hsl(162 72% 38%)',
-  'hsl(38 92% 50%)',
-  'hsl(347 77% 56%)',
-  'hsl(262 83% 62%)',
-  'hsl(190 84% 42%)',
-  'hsl(24 90% 54%)',
-  'hsl(225 70% 58%)',
+  '#3b82f6',
+  '#8b5cf6',
+  '#f97316',
+  '#06b6d4',
+  '#ec4899',
+  '#eab308',
+  '#6366f1',
+  '#14b8a6',
 ]
 
 const TOOLTIP_STYLE = {
@@ -85,7 +85,7 @@ const TOOLTIP_STYLE = {
     border: '1px solid var(--border)',
     borderRadius: '8px',
     fontSize: '12px',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
+    boxShadow: '0 4px 12px rgb(15 23 42 / 0.08)',
   },
   labelStyle: { fontWeight: 600 },
 }
@@ -120,10 +120,7 @@ function RangeSelector({
           type="button"
           size="sm"
           variant={value === option.value ? 'default' : 'outline'}
-          className={cn(
-            'h-8 rounded-lg text-xs',
-            value === option.value && 'shadow-sm',
-          )}
+          className="h-8 text-xs"
           onClick={() => onChange(option.value)}
         >
           {option.label}
@@ -157,10 +154,10 @@ function RangeSelector({
 }
 
 function providerStatusClass(status: DashboardStats['providerHealth'][number]['status']): string {
-  if (status === 'healthy') return 'bg-emerald-500'
-  if (status === 'degraded') return 'bg-amber-500'
-  if (status === 'cooldown') return 'bg-violet-500'
-  return 'bg-rose-500'
+  if (status === 'healthy') return 'bg-success'
+  if (status === 'degraded') return 'bg-warning'
+  if (status === 'cooldown') return 'bg-cooldown'
+  return 'bg-destructive'
 }
 
 function GatewayOperationsPanel({
@@ -282,8 +279,8 @@ function GatewayOperationsPanel({
                   <p className="mt-1 truncate font-mono text-xs text-muted-foreground">{provider.providerId}</p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="font-mono text-sm font-semibold">{provider.successRate.toFixed(1)}%</p>
-                  <p className="text-xs text-muted-foreground">{formatLatency(provider.avgLatencyMs)}</p>
+                  <p className="font-mono text-sm font-semibold">{provider.requestsTotal > 0 ? `${provider.successRate.toFixed(1)}%` : '—'}</p>
+                  <p className="text-xs text-muted-foreground">{provider.requestsTotal > 0 ? formatLatency(provider.avgLatencyMs) : '尚无请求记录'}</p>
                 </div>
               </div>
             ))}
@@ -311,7 +308,7 @@ function ProviderBreakdown({
       <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
         <div>
           <CardTitle className="text-base">按平台拆分</CardTitle>
-          <p className="mt-1 text-xs text-muted-foreground">请求 · Token · 费用 · 健康状态</p>
+          <p className="mt-1 text-xs text-muted-foreground">请求 · Token · 估算费用 · 运行健康</p>
         </div>
         <span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
           {activeProviders.length} 个可用
@@ -322,7 +319,7 @@ function ProviderBreakdown({
           <EmptyState
             icon={Database}
             title="暂无 Provider 运行数据"
-            description="配置上游并完成请求后，这里会展示渠道健康、Token 与费用。"
+            description="配置上游并完成请求后，这里会展示渠道运行健康、Token 与估算费用。"
             className="py-8"
           />
         ) : (
@@ -344,13 +341,14 @@ function ProviderBreakdown({
                   <span
                     className={cn(
                       'rounded-full px-2 py-0.5 text-xs font-medium',
-                      provider.status === 'healthy' && 'bg-emerald-500/10 text-emerald-600',
-                      provider.status === 'degraded' && 'bg-amber-500/10 text-amber-600',
-                      provider.status === 'cooldown' && 'bg-violet-500/10 text-violet-600',
-                      provider.status === 'down' && 'bg-rose-500/10 text-rose-600',
+                      provider.requestsTotal === 0 && 'bg-muted text-muted-foreground',
+                      provider.requestsTotal > 0 && provider.status === 'healthy' && 'bg-success/10 text-success',
+                      provider.requestsTotal > 0 && provider.status === 'degraded' && 'bg-warning/10 text-warning',
+                      provider.requestsTotal > 0 && provider.status === 'cooldown' && 'bg-cooldown/10 text-cooldown',
+                      provider.requestsTotal > 0 && provider.status === 'down' && 'bg-destructive/10 text-destructive',
                     )}
                   >
-                    {statusText(provider.status)}
+                    {provider.requestsTotal > 0 ? statusText(provider.status) : '未观测请求'}
                   </span>
                 </div>
                 <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
@@ -363,7 +361,7 @@ function ProviderBreakdown({
                     <p className="mt-1 font-mono font-semibold">{formatNumber(providerTokens(provider))}</p>
                   </div>
                   <div>
-                    <p className="text-muted-foreground">费用</p>
+                    <p className="text-muted-foreground">估算费用</p>
                     <p className="mt-1 font-mono font-semibold">{formatUsd(provider.costEstimateUsdTotal || 0, 4)}</p>
                   </div>
                 </div>
@@ -430,7 +428,7 @@ function ModelDistributionCard({
                   <TableHead>模型</TableHead>
                   <TableHead className="text-right">请求</TableHead>
                   <TableHead className="text-right">Token</TableHead>
-                  <TableHead className="text-right">费用</TableHead>
+                  <TableHead className="text-right">估算费用</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -544,9 +542,9 @@ function RecentUsageCard({ logs }: { logs: RequestLog[] }) {
 function QuickActionsCard() {
   const isAdmin = useAuthStore((state) => state.currentUser?.role === 'admin')
   const actions = [
-    { to: '/api-keys', icon: KeyRound, title: '创建 API 密钥', desc: '生成新的 API 密钥' },
-    { to: '/logs', icon: ScrollText, title: '查看使用记录', desc: '排查错误、成本和延迟' },
-    { to: '/models', icon: Layers, title: '管理模型路由', desc: '检查供应商和别名' },
+    { to: '/api-keys', icon: KeyRound, title: '创建客户端密钥', desc: '签发新的客户端访问凭据' },
+    { to: '/logs', icon: ScrollText, title: '查看使用记录', desc: '排查错误、估算费用和延迟' },
+    { to: '/models', icon: Layers, title: '管理模型路由', desc: '检查 Provider 和别名' },
   ].filter((action) => isAdmin || action.to === '/logs')
 
   return (
@@ -634,9 +632,10 @@ export function DashboardPage() {
 
   const successSparkline = useMemo(() => {
     if (!stats) return []
+    if (!stats.requestTimeSeries.some((point) => point.value > 0)) return []
     return stats.requestTimeSeries.map((p, i) => {
       const err = stats.errorTimeSeries[i]?.value ?? 0
-      return p.value === 0 ? 100 : Math.round(((p.value - err) / p.value) * 100)
+      return p.value === 0 ? 0 : Math.round(((p.value - err) / p.value) * 100)
     })
   }, [stats])
 
@@ -714,15 +713,15 @@ export function DashboardPage() {
   // ---- Render ----
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* ---------------------------------------------------------------- */}
       {/* Header                                                           */}
       {/* ---------------------------------------------------------------- */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">仪表盘</h1>
-          <p className="text-sm text-muted-foreground">
-            先判断网关是否可用，再定位异常、成本与路由变化。
+          <h1 className="text-3xl font-semibold leading-tight tracking-tight md:text-[2rem]">运行概览</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            先判断网关是否可用，再定位异常、估算费用与路由变化。
           </p>
           <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
             {isFetching ? '正在刷新…' : `更新于 ${updatedAt}`} · 数据源：{dataSourceLabel}

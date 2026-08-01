@@ -159,7 +159,7 @@ export function UsersPage() {
     if (editingUser.status === 'active' && editForm.status !== 'active') {
       setConfirmAction({
         title: `${editForm.status === 'suspended' ? '暂停' : '禁用'}用户 ${editingUser.username}？`,
-        description: '该用户会立即退出登录，现有 API 密钥和配额将被回收，之后恢复用户状态也不会自动恢复这些资源。',
+        description: '该用户会立即退出登录，现有客户端密钥和配额将被回收，之后恢复用户状态也不会自动恢复这些资源。',
         confirmLabel: editForm.status === 'suspended' ? '确认暂停' : '确认禁用',
         destructive: true,
         onConfirm: persistUserUpdate,
@@ -180,7 +180,7 @@ export function UsersPage() {
         setKeyName('')
         if (key.key) {
           setNewKeyResult(key.key)
-          toast.success('API 密钥已生成')
+          toast.success('客户端密钥已生成')
         } else {
           toast.error('密钥已创建，但服务端未返回完整密钥；请禁用该密钥后重新生成')
         }
@@ -223,7 +223,7 @@ export function UsersPage() {
   const requestDeleteUser = (user: User) => {
     setConfirmAction({
       title: `删除用户 ${user.username}？`,
-      description: `该用户将无法登录，其 ${formatNumber(user.apiKeyCount)} 个 API 密钥会被回收。请求日志仍会保留，此操作不可撤销。`,
+      description: `该用户将无法登录，其 ${formatNumber(user.apiKeyCount)} 个客户端密钥会被回收。请求日志仍会保留，此操作不可撤销。`,
       confirmLabel: '永久删除',
       destructive: true,
       onConfirm: () => deleteUser.mutate(user.id, {
@@ -241,7 +241,7 @@ export function UsersPage() {
       confirmLabel: '禁用密钥',
       destructive: true,
       onConfirm: () => revokeApiKey.mutate(keyId, {
-        onSuccess: () => toast.success('API 密钥已禁用'),
+        onSuccess: () => toast.success('客户端密钥已禁用'),
         onSettled: () => setConfirmAction(null),
         onError: (mutationError) => toast.error(errorMessage(mutationError) || '禁用密钥失败'),
       }),
@@ -253,8 +253,8 @@ export function UsersPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="用户管理"
-        description="管理登录身份、角色权限和用户所属 API 密钥"
+        title="用户与团队"
+        description="管理登录身份、团队归属、角色权限和客户端密钥"
         action={{ label: '新建用户', onClick: openCreateUserDialog, icon: UserPlus }}
       />
 
@@ -340,7 +340,7 @@ export function UsersPage() {
                       <TableHead>用户</TableHead>
                       <TableHead>角色</TableHead>
                       <TableHead>状态</TableHead>
-                      <TableHead className="text-center">API 密钥</TableHead>
+                      <TableHead className="text-center">客户端密钥</TableHead>
                       <TableHead className="text-right">24h 请求</TableHead>
                       <TableHead>最后登录</TableHead>
                       <TableHead className="w-12"><span className="sr-only">操作</span></TableHead>
@@ -426,7 +426,7 @@ export function UsersPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>新建用户</DialogTitle>
-            <DialogDescription>创建登录身份。后续可在用户详情中签发 API 密钥。</DialogDescription>
+            <DialogDescription>创建登录身份。后续可在用户详情中签发客户端密钥。</DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             {createUser.error && <ErrorNotice message={errorMessage(createUser.error)} />}
@@ -514,7 +514,7 @@ export function UsersPage() {
             )}
             {editingUser && editingUser.status === 'active' && editForm.status !== 'active' && (
               <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                保存后该用户会立即退出登录，现有 API 密钥和配额会被回收；恢复用户状态时不会自动恢复这些资源。
+                保存后该用户会立即退出登录，现有客户端密钥和配额会被回收；恢复用户状态时不会自动恢复这些资源。
               </div>
             )}
           </div>
@@ -547,7 +547,7 @@ export function UsersPage() {
       >
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{detailUser?.username || '用户'}的 API 密钥</DialogTitle>
+            <DialogTitle>{detailUser?.username || '用户'}的客户端密钥</DialogTitle>
             <DialogDescription>密钥创建后仅展示一次；禁用操作会立即中断后续调用。</DialogDescription>
           </DialogHeader>
 
@@ -557,10 +557,10 @@ export function UsersPage() {
                 <p className="font-semibold">立即保存此密钥</p>
                 <p className="mt-1">完整密钥只显示这一次，关闭窗口后无法再次查看。</p>
               </div>
-              <FormField id="new-user-key" label="新 API 密钥">
+              <FormField id="new-user-key" label="新客户端密钥">
                 <div className="flex gap-2">
                   <Input id="new-user-key" value={newKeyResult} readOnly className="font-mono text-xs" onFocus={(event) => event.currentTarget.select()} />
-                  <Button variant="outline" size="icon" onClick={() => void copyText(newKeyResult, 'API 密钥')} aria-label="复制新 API 密钥">
+                  <Button variant="outline" size="icon" onClick={() => void copyText(newKeyResult, '客户端密钥')} aria-label="复制新客户端密钥">
                     <Copy className="h-4 w-4" />
                   </Button>
                 </div>
@@ -594,11 +594,11 @@ export function UsersPage() {
               {userKeysError ? (
                 <ErrorNotice message={`密钥列表加载失败：${errorMessage(userKeysQueryError)}`} actionLabel="重试" onAction={() => void refetchUserKeys()} />
               ) : userKeysLoading ? (
-                <div className="space-y-2" aria-label="正在加载 API 密钥">
+                <div className="space-y-2" aria-label="正在加载客户端密钥">
                   {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-12 w-full" />)}
                 </div>
               ) : userApiKeys.length === 0 ? (
-                <EmptyState icon={Key} title="暂无 API 密钥" description="为此用户生成第一把密钥。" className="py-8" />
+                <EmptyState icon={Key} title="暂无客户端密钥" description="为此用户生成第一把客户端密钥。" className="py-8" />
               ) : (
                 <>
                   <Table className="min-w-[620px]">
@@ -636,7 +636,7 @@ export function UsersPage() {
                     totalPages={userKeysWindow.totalPages}
                     start={userKeysWindow.start}
                     end={userKeysWindow.end}
-                    totalLabel="个 API 密钥"
+                    totalLabel="个客户端密钥"
                     pageSizeOptions={[5, 10, 20, 50]}
                     className="border-t pt-3"
                     onPageChange={(page) => setUserKeysPage(Math.min(Math.max(page, 1), userKeysWindow.totalPages))}
@@ -691,7 +691,7 @@ function UserActionMenu({ user, canDelete, onEdit, onKeys, onDelete }: {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => onEdit(user)}><Pencil className="mr-2 h-4 w-4" />编辑用户</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onKeys(user.id)}><Key className="mr-2 h-4 w-4" />管理 API 密钥</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onKeys(user.id)}><Key className="mr-2 h-4 w-4" />管理客户端密钥</DropdownMenuItem>
         <DropdownMenuItem disabled={!canDelete} className="text-destructive" onClick={() => onDelete(user)}>
           <Trash2 className="mr-2 h-4 w-4" />{canDelete ? '删除用户' : '无法删除当前/最后管理员'}
         </DropdownMenuItem>
@@ -735,11 +735,11 @@ function roleBadgeVariant(role: string): 'default' | 'secondary' | 'outline' {
 function roleDescription(role: UserRole): string {
   if (role === 'admin') return '可管理系统配置、用户、模型、配额和所有密钥。'
   if (role === 'viewer') return '仅查看被授权的数据，不能创建或修改资源。'
-  return '可查看、重命名、禁用或删除自己的现有 API 密钥，不能访问管理页面。'
+  return '可查看、重命名、禁用或删除自己的现有客户端密钥，不能访问管理页面。'
 }
 
 function statusDescription(status: UserStatus): string {
-  if (status === 'active') return '允许登录和使用所属 API 密钥。'
+  if (status === 'active') return '允许登录和使用所属客户端密钥。'
   if (status === 'suspended') return '停止登录并回收现有密钥和配额；恢复后需重新配置。'
   return '停止登录并回收现有密钥和配额，适合长期停用。'
 }

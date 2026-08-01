@@ -164,8 +164,8 @@ export function QuotasPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="配额管理"
-        description="按用户限制 Token、请求数或费用；周期均按 UTC 自然边界重置"
+        title="配额策略"
+        description="按用户限制 Token、请求数或估算费用；周期均按 UTC 自然边界重置"
         action={{ label: '新建配额', onClick: openCreateQuotaDialog, icon: Plus }}
       />
 
@@ -203,7 +203,7 @@ export function QuotasPage() {
               />
             </div>
             <FilterSelect label="按类型筛选" value={typeFilter} onChange={(value) => { setTypeFilter(value as QuotaTypeFilter); setQuotaPage(1) }} items={[
-              ['all', '全部类型'], ['tokens', 'Token 数'], ['requests', '请求数'], ['cost', '费用'],
+              ['all', '全部类型'], ['tokens', 'Token 数'], ['requests', '请求数'], ['cost', '估算费用'],
             ]} />
             <FilterSelect label="按周期筛选" value={periodFilter} onChange={(value) => { setPeriodFilter(value as QuotaPeriodFilter); setQuotaPage(1) }} items={[
               ['all', '全部周期'], ['daily', '每日'], ['weekly', '每周'], ['monthly', '每月'],
@@ -317,7 +317,7 @@ export function QuotasPage() {
                   <SelectContent>
                     <SelectItem value="tokens">Token 数</SelectItem>
                     <SelectItem value="requests">请求数</SelectItem>
-                    <SelectItem value="cost">费用（USD）</SelectItem>
+                    <SelectItem value="cost">估算费用（USD）</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -488,7 +488,7 @@ function ErrorNotice({ message, actionLabel, onAction }: { message: string; acti
 const quotaTypeLabels: Record<QuotaType, string> = {
   tokens: 'Token 数',
   requests: '请求数',
-  cost: '费用',
+  cost: '估算费用',
 }
 
 const periodLabels: Record<QuotaPeriod, string> = {

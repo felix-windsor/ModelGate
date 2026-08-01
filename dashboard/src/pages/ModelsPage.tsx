@@ -687,7 +687,7 @@ export function ModelsPage() {
               <Input
                 className="pl-8"
                 aria-label="搜索模型、Provider 或渠道"
-                placeholder="搜索模型、供应商或渠道..."
+                placeholder="搜索模型、Provider 或渠道..."
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
@@ -722,7 +722,7 @@ export function ModelsPage() {
                     <TableHead>模型</TableHead>
                     <TableHead>系列</TableHead>
                     <TableHead>首选渠道（配置）</TableHead>
-                    <TableHead className="text-center">供应商</TableHead>
+                    <TableHead className="text-center">Provider</TableHead>
                     <TableHead className="text-right">路由</TableHead>
                   </TableRow>
                 </TableHeader>
