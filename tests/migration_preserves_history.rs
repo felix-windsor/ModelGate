@@ -5,12 +5,12 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 #[tokio::test]
 async fn current_schema_migration_preserves_legacy_requests_and_attempts() {
-    let Ok(database_url) = std::env::var("MODELPORT_TEST_DATABASE_URL") else {
+    let Ok(database_url) = std::env::var("MODELGATE_TEST_DATABASE_URL") else {
         return;
     };
     let mut connection = PgConnection::connect(&database_url)
         .await
-        .expect("connect to MODELPORT_TEST_DATABASE_URL");
+        .expect("connect to MODELGATE_TEST_DATABASE_URL");
     let schema = format!("modelport_migration_{}", Uuid::new_v4().simple());
     connection
         .execute(format!("CREATE SCHEMA {schema}").as_str())
@@ -193,7 +193,7 @@ async fn current_schema_migration_preserves_legacy_requests_and_attempts() {
 
 #[tokio::test]
 async fn embedded_migrations_preserve_restored_operational_row_counts() {
-    let Ok(database_url) = std::env::var("MODELPORT_MIGRATION_DRILL_DATABASE_URL") else {
+    let Ok(database_url) = std::env::var("MODELGATE_MIGRATION_DRILL_DATABASE_URL") else {
         return;
     };
     let pool = PgPoolOptions::new()

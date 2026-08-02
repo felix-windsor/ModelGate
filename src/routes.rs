@@ -81,7 +81,6 @@ const ORGANIZATION_ID: HeaderName = HeaderName::from_static("x-modelgate-organiz
 const PROJECT_ID: HeaderName = HeaderName::from_static("x-modelgate-project-id");
 const ENVIRONMENT_ID: HeaderName = HeaderName::from_static("x-modelgate-environment-id");
 const CSRF_HEADER: HeaderName = HeaderName::from_static("x-modelgate-csrf");
-const LEGACY_CSRF_HEADER: HeaderName = HeaderName::from_static("x-modelport-csrf");
 const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
 const X_FRAME_OPTIONS: HeaderName = HeaderName::from_static("x-frame-options");
 const REFERRER_POLICY: HeaderName = HeaderName::from_static("referrer-policy");
@@ -156,7 +155,7 @@ enum IpRule {
 
 impl TrustedProxyConfig {
     pub fn from_env() -> Result<Self, AppError> {
-        let value = crate::env_compat::var("MODELPORT_TRUSTED_PROXIES").ok();
+        let value = crate::env_compat::var("MODELGATE_TRUSTED_PROXIES").ok();
         Self::from_value(value.as_deref())
     }
 
@@ -173,7 +172,7 @@ impl TrustedProxyConfig {
                 .filter(|item| !item.is_empty())
             {
                 rules.push(parse_ip_rule(item).map_err(|_| {
-                    AppError::Config(format!("invalid MODELPORT_TRUSTED_PROXIES entry: {item}"))
+                    AppError::Config(format!("invalid MODELGATE_TRUSTED_PROXIES entry: {item}"))
                 })?);
             }
         }
@@ -197,7 +196,7 @@ impl TrustedProxyConfig {
 }
 
 pub(crate) fn validate_allowed_origins_from_env() -> Result<(), AppError> {
-    let value = crate::env_compat::var("MODELPORT_ALLOWED_ORIGINS").ok();
+    let value = crate::env_compat::var("MODELGATE_ALLOWED_ORIGINS").ok();
     validate_allowed_origins(value.as_deref())
 }
 
@@ -212,7 +211,7 @@ fn validate_allowed_origins(value: Option<&str>) -> Result<(), AppError> {
             .filter(|authority| !authority.is_empty())
             .ok_or_else(|| {
                 AppError::Config(
-                    "MODELPORT_ALLOWED_ORIGINS entries must be absolute http:// or https:// origins"
+                    "MODELGATE_ALLOWED_ORIGINS entries must be absolute http:// or https:// origins"
                         .to_owned(),
                 )
             })?;
@@ -220,7 +219,7 @@ fn validate_allowed_origins(value: Option<&str>) -> Result<(), AppError> {
             || authority.parse::<axum::http::uri::Authority>().is_err()
         {
             return Err(AppError::Config(
-                "MODELPORT_ALLOWED_ORIGINS entries must contain only scheme, host, and optional port"
+                "MODELGATE_ALLOWED_ORIGINS entries must contain only scheme, host, and optional port"
                     .to_owned(),
             ));
         }
@@ -231,9 +230,9 @@ fn validate_allowed_origins(value: Option<&str>) -> Result<(), AppError> {
 impl GatewaySecurityPolicy {
     pub fn from_env() -> Self {
         Self {
-            allow_legacy_client_auth: !env_flag("MODELPORT_REQUIRE_CONTROL_API_KEYS"),
-            expose_detailed_public_health: env_flag("MODELPORT_EXPOSE_DETAILED_HEALTH"),
-            allow_private_provider_urls: env_flag("MODELPORT_ALLOW_PRIVATE_PROVIDER_URLS"),
+            allow_legacy_client_auth: !env_flag("MODELGATE_REQUIRE_CONTROL_API_KEYS"),
+            expose_detailed_public_health: env_flag("MODELGATE_EXPOSE_DETAILED_HEALTH"),
+            allow_private_provider_urls: env_flag("MODELGATE_ALLOW_PRIVATE_PROVIDER_URLS"),
         }
     }
 
@@ -260,13 +259,13 @@ impl RateLimiter {
     pub fn from_env() -> Self {
         Self {
             config: RateLimitConfig {
-                enabled: !env_flag("MODELPORT_RATE_LIMIT_DISABLED"),
-                window_ms: env_u64("MODELPORT_RATE_LIMIT_WINDOW_SECONDS", 60).saturating_mul(1_000),
-                global_per_minute: env_u32("MODELPORT_RATE_LIMIT_GLOBAL_PER_MINUTE", 6_000),
-                api_key_per_minute: env_u32("MODELPORT_RATE_LIMIT_API_KEY_PER_MINUTE", 600),
-                ip_per_minute: env_u32("MODELPORT_RATE_LIMIT_IP_PER_MINUTE", 1_200),
-                provider_per_minute: env_u32("MODELPORT_RATE_LIMIT_PROVIDER_PER_MINUTE", 3_000),
-                model_per_minute: env_u32("MODELPORT_RATE_LIMIT_MODEL_PER_MINUTE", 1_200),
+                enabled: !env_flag("MODELGATE_RATE_LIMIT_DISABLED"),
+                window_ms: env_u64("MODELGATE_RATE_LIMIT_WINDOW_SECONDS", 60).saturating_mul(1_000),
+                global_per_minute: env_u32("MODELGATE_RATE_LIMIT_GLOBAL_PER_MINUTE", 6_000),
+                api_key_per_minute: env_u32("MODELGATE_RATE_LIMIT_API_KEY_PER_MINUTE", 600),
+                ip_per_minute: env_u32("MODELGATE_RATE_LIMIT_IP_PER_MINUTE", 1_200),
+                provider_per_minute: env_u32("MODELGATE_RATE_LIMIT_PROVIDER_PER_MINUTE", 3_000),
+                model_per_minute: env_u32("MODELGATE_RATE_LIMIT_MODEL_PER_MINUTE", 1_200),
             },
             inner: Mutex::new(RateLimitState::default()),
         }
@@ -937,7 +936,7 @@ fn require_api_key_write_user(
 }
 
 fn require_console_write_protection(headers: &HeaderMap) -> Result<(), AppError> {
-    if env_flag("MODELPORT_DISABLE_CSRF") {
+    if env_flag("MODELGATE_DISABLE_CSRF") {
         return Ok(());
     }
     let csrf_ok = csrf_header_present(headers);
@@ -952,7 +951,6 @@ fn require_console_write_protection(headers: &HeaderMap) -> Result<(), AppError>
 fn csrf_header_present(headers: &HeaderMap) -> bool {
     headers
         .get(&CSRF_HEADER)
-        .or_else(|| headers.get(&LEGACY_CSRF_HEADER))
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| matches!(value, "1" | "true" | "TRUE"))
 }
@@ -972,7 +970,7 @@ fn validate_admin_request_origin(headers: &HeaderMap) -> Result<(), AppError> {
     };
     let request_host = headers.get("host").and_then(|value| value.to_str().ok());
     let same_origin = request_host.is_some_and(|host| console_host_matches(host, origin_host));
-    let allowed_origin = crate::env_compat::var("MODELPORT_ALLOWED_ORIGINS")
+    let allowed_origin = crate::env_compat::var("MODELGATE_ALLOWED_ORIGINS")
         .ok()
         .is_some_and(|value| {
             value
@@ -2331,14 +2329,10 @@ mod tests {
     const CLIENT_TOKEN: &str = "client-token";
 
     #[test]
-    fn console_writes_accept_modelgate_and_legacy_csrf_headers() {
+    fn console_writes_accept_modelgate_csrf_header() {
         let mut preferred = HeaderMap::new();
         preferred.insert(CSRF_HEADER, HeaderValue::from_static("1"));
         assert!(csrf_header_present(&preferred));
-
-        let mut legacy = HeaderMap::new();
-        legacy.insert(LEGACY_CSRF_HEADER, HeaderValue::from_static("true"));
-        assert!(csrf_header_present(&legacy));
 
         let mut invalid = HeaderMap::new();
         invalid.insert(CSRF_HEADER, HeaderValue::from_static("0"));
@@ -2437,7 +2431,7 @@ mod tests {
     #[test]
     fn console_origin_rejects_non_loopback_cross_origin() {
         let mut headers = HeaderMap::new();
-        headers.insert(HOST, HeaderValue::from_static("modelport.internal"));
+        headers.insert(HOST, HeaderValue::from_static("modelgate.internal"));
         headers.insert(ORIGIN, HeaderValue::from_static("https://evil.example"));
 
         assert!(validate_admin_request_origin(&headers).is_err());
@@ -2713,7 +2707,7 @@ mod tests {
             groups: HashMap::from([(
                 "general".to_owned(),
                 RouteGroupConfig {
-                    aliases: vec!["modelport-auto".to_owned()],
+                    aliases: vec!["modelgate-auto".to_owned()],
                     default_profile: None,
                     candidates: vec![RouteCandidateConfig {
                         provider: "mimo".to_owned(),
@@ -2728,7 +2722,7 @@ mod tests {
         state.config = Arc::new(RuntimeConfig::new(config));
         let ledger = state.ledger.clone();
         let mut request = message_body(false);
-        request["model"] = json!("modelport-auto");
+        request["model"] = json!("modelgate-auto");
 
         let response = post_message_response(router(state), CLIENT_TOKEN, request).await;
 
@@ -3954,7 +3948,7 @@ data: [DONE]
             .auth
             .create_user(CreateUserInput {
                 username: "viewer".to_owned(),
-                email: "viewer@modelport.local".to_owned(),
+                email: "viewer@modelgate.local".to_owned(),
                 password: "strong-password-123".to_owned(),
                 role: Some("viewer".to_owned()),
                 status: Some("active".to_owned()),
@@ -4007,12 +4001,12 @@ data: [DONE]
                     .method("POST")
                     .uri("/admin/users")
                     .header(COOKIE, session_cookie)
-                    .header("x-modelport-csrf", "1")
+                    .header("x-modelgate-csrf", "1")
                     .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
                     .body(Body::from(
                         json!({
                             "username": "blocked",
-                            "email": "blocked@modelport.local",
+                            "email": "blocked@modelgate.local",
                             "password": "strong-password-123",
                             "role": "user",
                             "status": "active",
@@ -4068,7 +4062,7 @@ data: [DONE]
                     .method("POST")
                     .uri("/admin/aliases")
                     .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
-                    .header("x-modelport-csrf", "1")
+                    .header("x-modelgate-csrf", "1")
                     .header(COOKIE, session_cookie)
                     .body(Body::from(
                         json!({
@@ -4178,7 +4172,7 @@ data: [DONE]
                 Request::builder()
                     .method("POST")
                     .uri("/admin/settings/reload-config")
-                    .header("x-modelport-csrf", "1")
+                    .header("x-modelgate-csrf", "1")
                     .header(COOKIE, session_cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -4271,7 +4265,7 @@ data: [DONE]
                 Request::builder()
                     .method("POST")
                     .uri("/admin/providers/mimo/models")
-                    .header("x-modelport-csrf", "1")
+                    .header("x-modelgate-csrf", "1")
                     .header(COOKIE, session_cookie)
                     .body(Body::empty())
                     .unwrap(),
@@ -5696,7 +5690,7 @@ data: {"type":"message_stop"}
             .auth
             .create_user(CreateUserInput {
                 username: "admin".to_owned(),
-                email: "admin@modelport.local".to_owned(),
+                email: "admin@modelgate.local".to_owned(),
                 password: "strong-password-123".to_owned(),
                 role: Some("admin".to_owned()),
                 status: Some("active".to_owned()),

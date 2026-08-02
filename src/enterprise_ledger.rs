@@ -687,7 +687,7 @@ impl EnterpriseLedger {
         }
         let Some(database_url) = enterprise_database_url() else {
             return Err(AppError::Config(
-                "MODELPORT_ENTERPRISE_DATABASE_URL or MODELPORT_DATABASE_URL is required"
+                "MODELGATE_ENTERPRISE_DATABASE_URL or MODELGATE_DATABASE_URL is required"
                     .to_owned(),
             ));
         };
@@ -4836,12 +4836,12 @@ fn missing_scoped_record() -> AppError {
 
 fn lease_config() -> Result<(Duration, Duration), AppError> {
     let lease_ttl = env_seconds(
-        "MODELPORT_LEDGER_LEASE_TTL_SECS",
+        "MODELGATE_LEDGER_LEASE_TTL_SECS",
         DEFAULT_LEASE_TTL_SECS,
         MIN_LEASE_TTL_SECS,
     )?;
     let reconcile_interval = env_seconds(
-        "MODELPORT_LEDGER_RECONCILE_INTERVAL_SECS",
+        "MODELGATE_LEDGER_RECONCILE_INTERVAL_SECS",
         DEFAULT_RECONCILE_INTERVAL_SECS,
         MIN_RECONCILE_INTERVAL_SECS,
     )?;
@@ -4855,7 +4855,7 @@ fn validate_lease_durations(
 ) -> Result<(), AppError> {
     if reconcile_interval >= lease_ttl {
         return Err(AppError::Config(
-            "MODELPORT_LEDGER_RECONCILE_INTERVAL_SECS must be smaller than MODELPORT_LEDGER_LEASE_TTL_SECS"
+            "MODELGATE_LEDGER_RECONCILE_INTERVAL_SECS must be smaller than MODELGATE_LEDGER_LEASE_TTL_SECS"
                 .to_owned(),
         ));
     }
@@ -4956,7 +4956,7 @@ mod tests {
 
     #[tokio::test]
     async fn postgres_critical_paths_use_database_transactions_and_aggregation() {
-        let Ok(database_url) = crate::env_compat::var("MODELPORT_TEST_DATABASE_URL") else {
+        let Ok(database_url) = crate::env_compat::var("MODELGATE_TEST_DATABASE_URL") else {
             return;
         };
         let ledger = EnterpriseLedger::postgres_for_tests(&database_url)

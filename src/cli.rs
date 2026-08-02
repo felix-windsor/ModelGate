@@ -200,8 +200,7 @@ fn restore_backup(path: &str) -> Result<(), AppError> {
 fn load_backup(path: &str) -> Result<LocalBackupFile, AppError> {
     let raw = fs::read_to_string(path)?;
     let backup: LocalBackupFile = serde_json::from_str(&raw)?;
-    if backup.schema_version != 1 || !matches!(backup.service.as_str(), "model-gate" | "model-port")
-    {
+    if backup.schema_version != 1 || backup.service != "model-gate" {
         return Err(AppError::InvalidRequest(
             "not a supported ModelGate backup".to_owned(),
         ));

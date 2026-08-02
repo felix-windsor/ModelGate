@@ -224,7 +224,7 @@ pub fn openai_response_to_anthropic(
         .unwrap_or(0);
 
     Ok(json!({
-        "id": format!("msg_{}", response.get("id").and_then(Value::as_str).unwrap_or("modelport")),
+        "id": format!("msg_{}", response.get("id").and_then(Value::as_str).unwrap_or("modelgate")),
         "type": "message",
         "role": "assistant",
         "model": requested_model,
@@ -582,7 +582,7 @@ mod tests {
                         "tool_use_id": "toolu_read_manifest",
                         "content": [{
                             "type": "text",
-                            "text": "name = \"model-port\""
+                            "text": "name = \"model-gate\""
                         }]
                     }]
                 }
@@ -616,7 +616,7 @@ mod tests {
         assert_eq!(arguments["path"], "Cargo.toml");
         assert_eq!(body["messages"][2]["role"], "tool");
         assert_eq!(body["messages"][2]["tool_call_id"], "toolu_read_manifest");
-        assert_eq!(body["messages"][2]["content"], "name = \"model-port\"");
+        assert_eq!(body["messages"][2]["content"], "name = \"model-gate\"");
     }
 
     #[test]

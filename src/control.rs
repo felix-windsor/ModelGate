@@ -1216,7 +1216,7 @@ impl ControlStore {
         crate::config::validate_provider_base_url_for_request(
             &id,
             &record.base_url,
-            env_flag("MODELPORT_ALLOW_PRIVATE_PROVIDER_URLS"),
+            env_flag("MODELGATE_ALLOW_PRIVATE_PROVIDER_URLS"),
         )?;
         record.default_model = validate_non_empty("defaultModel", &record.default_model, 240)?;
         record.models = normalize_policy_list(record.models)?;
@@ -1367,7 +1367,7 @@ impl ControlStore {
         record.base_url = validate_credential_base_url(
             &record.provider_id,
             record.base_url,
-            env_flag("MODELPORT_ALLOW_PRIVATE_PROVIDER_URLS"),
+            env_flag("MODELGATE_ALLOW_PRIVATE_PROVIDER_URLS"),
         )?;
         record.status = validate_credential_status(&record.status)?;
         let now = now_millis();
@@ -2049,7 +2049,7 @@ impl ControlStore {
             username: "local-admin".to_owned(),
             principal_type: "legacy".to_owned(),
             api_key_id: None,
-            api_key_name: Some("MODELPORT_AUTH_TOKEN".to_owned()),
+            api_key_name: Some("MODELGATE_AUTH_TOKEN".to_owned()),
             api_key_group: Some("legacy".to_owned()),
             team_id: None,
             team_name: None,
@@ -3140,7 +3140,7 @@ mod tests {
 
     fn failing_store_path(label: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!(
-            "modelport-{label}-{}-{}",
+            "modelgate-{label}-{}-{}",
             std::process::id(),
             Uuid::new_v4().simple()
         ));

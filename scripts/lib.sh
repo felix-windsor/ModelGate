@@ -2,10 +2,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_FILE="${MODELGATE_ENV_FILE:-${MODELPORT_ENV_FILE:-$ROOT_DIR/.env}}"
-RUNTIME_DIR="${MODELGATE_RUNTIME_DIR:-${MODELPORT_RUNTIME_DIR:-$ROOT_DIR/.modelgate}}"
-PID_FILE="${MODELGATE_PID_FILE:-${MODELPORT_PID_FILE:-$RUNTIME_DIR/model-gate.pid}}"
-LOG_FILE="${MODELGATE_LOG_FILE:-${MODELPORT_LOG_FILE:-$RUNTIME_DIR/model-gate.log}}"
+ENV_FILE="${MODELGATE_ENV_FILE:-$ROOT_DIR/.env}"
+RUNTIME_DIR="${MODELGATE_RUNTIME_DIR:-$ROOT_DIR/.modelgate}"
+PID_FILE="${MODELGATE_PID_FILE:-$RUNTIME_DIR/model-gate.pid}"
+LOG_FILE="${MODELGATE_LOG_FILE:-$RUNTIME_DIR/model-gate.log}"
 RELEASE_BIN="$ROOT_DIR/target/release/model-gate"
 DEBUG_BIN="$ROOT_DIR/target/debug/model-gate"
 
@@ -28,16 +28,8 @@ load_env() {
   source "$ENV_FILE"
   set +a
 
-  for old_name in $(compgen -e MODELPORT_); do
-    local new_name="MODELGATE_${old_name#MODELPORT_}"
-    if [[ -z "${!new_name:-}" ]]; then
-      printf -v "$new_name" '%s' "${!old_name}"
-      export "$new_name"
-    fi
-  done
-
-  MODELGATE_BIND="${MODELGATE_BIND:-${MODELPORT_BIND:-127.0.0.1:17878}}"
-  MODELGATE_AUTH_TOKEN="${MODELGATE_AUTH_TOKEN:-${MODELPORT_AUTH_TOKEN:-${ANTHROPIC_AUTH_TOKEN:-}}}"
+  MODELGATE_BIND="${MODELGATE_BIND:-127.0.0.1:17878}"
+  MODELGATE_AUTH_TOKEN="${MODELGATE_AUTH_TOKEN:-${ANTHROPIC_AUTH_TOKEN:-}}"
   export MODELGATE_BIND MODELGATE_AUTH_TOKEN MODELGATE_ENV_FILE="$ENV_FILE"
 }
 

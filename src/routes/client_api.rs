@@ -1930,7 +1930,7 @@ fn attach_routing_response_headers(
 
 fn validate_message_request(request: &AnthropicRequest) -> Result<(), AppError> {
     validate_anthropic_input(request)?;
-    let max_output_tokens = env_u64("MODELPORT_MAX_OUTPUT_TOKENS", 131_072);
+    let max_output_tokens = env_u64("MODELGATE_MAX_OUTPUT_TOKENS", 131_072);
     let max_tokens = request
         .max_tokens
         .ok_or_else(|| AppError::InvalidRequest("max_tokens is required".to_owned()))?;
@@ -1952,12 +1952,12 @@ fn validate_count_tokens_request(request: &AnthropicCountTokensRequest) -> Resul
 }
 
 fn validate_anthropic_input(request: &AnthropicRequest) -> Result<(), AppError> {
-    let max_model_name_chars = env_usize("MODELPORT_MAX_MODEL_NAME_CHARS", 240);
-    let max_messages = env_usize("MODELPORT_MAX_MESSAGES", 200);
-    let max_messages_json_chars = env_usize("MODELPORT_MAX_MESSAGES_JSON_CHARS", 2 * 1024 * 1024);
-    let max_system_json_chars = env_usize("MODELPORT_MAX_SYSTEM_JSON_CHARS", 256 * 1024);
-    let max_tools = env_usize("MODELPORT_MAX_TOOLS", 256);
-    let max_tools_json_chars = env_usize("MODELPORT_MAX_TOOLS_JSON_CHARS", 1024 * 1024);
+    let max_model_name_chars = env_usize("MODELGATE_MAX_MODEL_NAME_CHARS", 240);
+    let max_messages = env_usize("MODELGATE_MAX_MESSAGES", 200);
+    let max_messages_json_chars = env_usize("MODELGATE_MAX_MESSAGES_JSON_CHARS", 2 * 1024 * 1024);
+    let max_system_json_chars = env_usize("MODELGATE_MAX_SYSTEM_JSON_CHARS", 256 * 1024);
+    let max_tools = env_usize("MODELGATE_MAX_TOOLS", 256);
+    let max_tools_json_chars = env_usize("MODELGATE_MAX_TOOLS_JSON_CHARS", 1024 * 1024);
 
     if request.model.trim().is_empty() {
         return Err(AppError::InvalidRequest("model is required".to_owned()));
@@ -2052,12 +2052,12 @@ fn validate_anthropic_input(request: &AnthropicRequest) -> Result<(), AppError> 
 }
 
 fn validate_openai_chat_request(request: &OpenAiChatRequest) -> Result<(), AppError> {
-    let max_model_name_chars = env_usize("MODELPORT_MAX_MODEL_NAME_CHARS", 240);
-    let max_messages = env_usize("MODELPORT_MAX_MESSAGES", 200);
-    let max_messages_json_chars = env_usize("MODELPORT_MAX_MESSAGES_JSON_CHARS", 2 * 1024 * 1024);
-    let max_tools = env_usize("MODELPORT_MAX_TOOLS", 256);
-    let max_tools_json_chars = env_usize("MODELPORT_MAX_TOOLS_JSON_CHARS", 1024 * 1024);
-    let max_output_tokens = env_u64("MODELPORT_MAX_OUTPUT_TOKENS", 131_072);
+    let max_model_name_chars = env_usize("MODELGATE_MAX_MODEL_NAME_CHARS", 240);
+    let max_messages = env_usize("MODELGATE_MAX_MESSAGES", 200);
+    let max_messages_json_chars = env_usize("MODELGATE_MAX_MESSAGES_JSON_CHARS", 2 * 1024 * 1024);
+    let max_tools = env_usize("MODELGATE_MAX_TOOLS", 256);
+    let max_tools_json_chars = env_usize("MODELGATE_MAX_TOOLS_JSON_CHARS", 1024 * 1024);
+    let max_output_tokens = env_u64("MODELGATE_MAX_OUTPUT_TOKENS", 131_072);
 
     if request.model.trim().is_empty() {
         return Err(AppError::InvalidRequest("model is required".to_owned()));
