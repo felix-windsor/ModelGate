@@ -277,6 +277,7 @@ export function useUpdateDefaultProvider() {
       await Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.providers }),
         qc.invalidateQueries({ queryKey: queryKeys.settings }),
+        qc.invalidateQueries({ queryKey: queryKeys.dashboard }),
       ])
     },
   })
