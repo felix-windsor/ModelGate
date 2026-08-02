@@ -111,8 +111,8 @@ export const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     family: 'OpenAI',
     protocol: 'openai-compat',
     baseUrl: 'https://api.openai.com/v1',
-    baseUrlEnv: 'OPENAI_BASE_URL',
-    apiKeyEnv: 'OPENAI_API_KEY',
+    baseUrlEnv: 'MODELGATE_OPENAI_BASE_URL',
+    apiKeyEnv: 'MODELGATE_OPENAI_API_KEY',
     apiKeyRequired: true,
     defaultModel: 'gpt-5.5',
     models: ['gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5.3-codex', 'gpt-5.2', 'gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4.1-mini'],
@@ -362,6 +362,7 @@ export function providerToml(template: ProviderTemplate): string {
       `tool_choice = ${template.toolUse.toolChoice}`,
       `parallel_tool_calls = ${template.toolUse.parallelToolCalls}`,
       `streaming_arguments = "${template.toolUse.streamingArguments}"`,
+      `response_validation = "${template.toolUse.responseValidation ?? 'best_effort'}"`,
     )
   }
 

@@ -92,7 +92,7 @@ export const mockProviders: Provider[] = [
     displayName: 'OpenAI',
     protocol: 'openai-compat',
     baseUrl: 'https://api.openai.com/v1',
-    apiKeyEnv: 'OPENAI_API_KEY',
+    apiKeyEnv: 'MODELGATE_OPENAI_API_KEY',
     apiKeyRequired: true,
     defaultModel: 'gpt-5.5',
     models: ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-4.1'],
