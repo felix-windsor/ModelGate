@@ -1,6 +1,6 @@
 [Unit]
 Description=ModelGate local Claude model gateway
-Documentation=https://github.com/tiammomo/ModelGate
+Documentation=https://github.com/felix-windsor/ModelGate
 After=network-online.target
 Wants=network-online.target
 
@@ -8,6 +8,7 @@ Wants=network-online.target
 Type=simple
 EnvironmentFile=/etc/modelgate/modelgate.env
 Environment=RUST_LOG=model_gate=info,tower_http=info
+Environment=MODELGATE_STATE_DIR=/var/lib/modelgate
 ExecStart=/usr/local/bin/model-gate
 WorkingDirectory=/var/lib/modelgate
 Restart=always

@@ -1,4 +1,4 @@
-import { NavLink, useLocation } from 'react-router'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useAppStore, useAuthStore } from '@/stores'
 import { NAV_SECTIONS, navItemsForRole } from '@/lib/constants'
 import { api } from '@/lib/api-client'

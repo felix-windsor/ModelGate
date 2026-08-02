@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link } from 'react-router-dom'
 import { useDashboard, useLogs } from '@/hooks'
 import { useAuthStore } from '@/stores'
 import { MetricCard } from '@/components/shared/MetricCard'

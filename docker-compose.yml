@@ -2,24 +2,35 @@ name: modelgate
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18.4-alpine
     environment:
       POSTGRES_DB: ${MODELGATE_POSTGRES_DB:-modelgate}
       POSTGRES_USER: ${MODELGATE_POSTGRES_USER:-modelgate}
       POSTGRES_PASSWORD: ${MODELGATE_POSTGRES_PASSWORD:?set MODELGATE_POSTGRES_PASSWORD in .env}
+      PGDATA: /var/lib/postgresql/18/docker
     volumes:
-      - modelgate-postgres:/var/lib/postgresql/data
+      - modelgate-postgres-18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 10s
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: ${MODELGATE_LOG_MAX_SIZE:-10m}
+        max-file: "${MODELGATE_LOG_MAX_FILES:-5}"
 
   modelgate:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        MODELGATE_VERSION: ${MODELGATE_VERSION:-0.1.0}
+        MODELGATE_SOURCE_REVISION: ${MODELGATE_SOURCE_REVISION:-unknown}
+        MODELGATE_SOURCE_STATE: ${MODELGATE_SOURCE_STATE:-unknown}
+        MODELGATE_BUILD_DATE: ${MODELGATE_BUILD_DATE:-unknown}
     image: modelgate:local
     init: true
     read_only: true
@@ -35,10 +46,8 @@ services:
       MODELGATE_BIND: 0.0.0.0:17878
       MODELGATE_ENV_FILE: /config/.env
       MODELGATE_STATE_DIR: /data
-      MODELGATE_CONTROL_STORE: /data/control-plane.json
       MODELGATE_CONFIG: /config/config.toml
       MODELGATE_DATABASE_URL: ${MODELGATE_DATABASE_URL:-postgres://${MODELGATE_POSTGRES_USER:-modelgate}:${MODELGATE_POSTGRES_PASSWORD:?set MODELGATE_POSTGRES_PASSWORD in .env}@postgres:5432/${MODELGATE_POSTGRES_DB:-modelgate}}
-      MODELGATE_DATABASE_TLS_MODE: ${MODELGATE_DATABASE_TLS_MODE:-disable}
       MODELGATE_TRUSTED_PROXIES: ${MODELGATE_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12}
       MODELGATE_ALLOWED_ORIGINS: ${MODELGATE_ALLOWED_ORIGINS:-}
       RUST_LOG: ${RUST_LOG:-model_gate=info,tower_http=info}
@@ -53,16 +62,26 @@ services:
         target: /config/.env
         read_only: true
       # Optional file-based provider config:
-      # - ./config.toml:/config/config.toml:ro
+      - ./config.toml:/config/config.toml:ro
     depends_on:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: ${MODELGATE_LOG_MAX_SIZE:-10m}
+        max-file: "${MODELGATE_LOG_MAX_FILES:-5}"
 
   dashboard:
     build:
       context: .
       dockerfile: dashboard/Dockerfile
+      args:
+        MODELGATE_VERSION: ${MODELGATE_VERSION:-0.1.0}
+        MODELGATE_SOURCE_REVISION: ${MODELGATE_SOURCE_REVISION:-unknown}
+        MODELGATE_SOURCE_STATE: ${MODELGATE_SOURCE_STATE:-unknown}
+        MODELGATE_BUILD_DATE: ${MODELGATE_BUILD_DATE:-unknown}
     image: modelgate-dashboard:local
     init: true
     read_only: true
@@ -76,9 +95,19 @@ services:
       modelgate:
         condition: service_healthy
     ports:
-      - "${MODELGATE_DASHBOARD_PUBLISH:-127.0.0.1:5173}:8080"
+      - "${MODELGATE_DASHBOARD_PUBLISH:-127.0.0.1:33002}:8080"
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: ${MODELGATE_LOG_MAX_SIZE:-10m}
+        max-file: "${MODELGATE_LOG_MAX_FILES:-5}"
 
 volumes:
   modelgate-data:
-  modelgate-postgres:
+  modelgate-postgres-18:
+
+networks:
+  default:
+    name: ${MODELGATE_NETWORK_NAME:-modelgate_default}
+    external: true

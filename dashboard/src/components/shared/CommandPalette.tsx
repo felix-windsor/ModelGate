@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Command } from 'cmdk'
-import { useNavigate } from 'react-router'
+import { useNavigate } from 'react-router-dom'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { DialogTitle } from '@/components/ui/dialog'
 import { NAV_SECTIONS, navItemsForRole } from '@/lib/constants'

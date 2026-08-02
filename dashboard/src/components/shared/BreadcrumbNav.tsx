@@ -1,4 +1,4 @@
-import { useLocation, Link } from 'react-router'
+import { useLocation, Link } from 'react-router-dom'
 import { ChevronRight, Home } from 'lucide-react'
 import { NAV_ITEMS } from '@/lib/constants'
 

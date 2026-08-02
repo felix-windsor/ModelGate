@@ -1,0 +1,84 @@
+name: modelgate-production
+
+# Phase-one production profile: one ModelGate instance, an external managed
+# PostgreSQL database, and secret-manager-rendered runtime environment. This
+# file deliberately has no PostgreSQL service and no repository .env mount.
+services:
+  modelgate:
+    image: ${MODELGATE_IMAGE:?set a digest-pinned ModelGate image}
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    env_file:
+      - path: ${MODELGATE_RUNTIME_ENV_FILE:?set a secret-manager-rendered runtime env file}
+        required: true
+    environment:
+      MODELGATE_BIND: 0.0.0.0:17878
+      MODELGATE_CONFIG: /config/config.toml
+      MODELGATE_ENV_FILE: /run/modelgate/no-repository-env
+      MODELGATE_STATE_DIR: /data
+      MODELGATE_ENTERPRISE_MODE: "1"
+      MODELGATE_DATABASE_TLS_MODE: verify-full
+      MODELGATE_REQUIRE_CONTROL_API_KEYS: "1"
+      MODELGATE_ADMIN_COOKIE_SECURE: "1"
+      MODELGATE_LOCAL_EXECUTING_PER_USER: "1"
+      MODELGATE_LOCAL_QUEUED_PER_USER: "2"
+      MODELGATE_LOCAL_QUEUE_GLOBAL: "16"
+      MODELGATE_BATCH_QUEUE_GLOBAL: "16"
+      MODELGATE_LOCAL_OVERFLOW_AFTER_SECONDS: "5"
+      MODELGATE_LOCAL_STRICT_WAIT_SECONDS: "60"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - ${MODELGATE_API_PUBLISH:-127.0.0.1:17878}:17878
+    volumes:
+      - modelgate-data:/data
+      - type: bind
+        source: ${MODELGATE_CONFIG_FILE:?set the reviewed non-secret config.toml path}
+        target: /config/config.toml
+        read_only: true
+      - type: bind
+        source: ${MODELGATE_DATABASE_CA_FILE:?set the managed PostgreSQL CA file}
+        target: /run/modelgate/database-ca.pem
+        read_only: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: ${MODELGATE_LOG_MAX_SIZE:-10m}
+        max-file: "${MODELGATE_LOG_MAX_FILES:-5}"
+
+  dashboard:
+    image: ${MODELGATE_DASHBOARD_IMAGE:?set a digest-pinned dashboard image}
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    depends_on:
+      modelgate:
+        condition: service_healthy
+    ports:
+      - ${MODELGATE_DASHBOARD_PUBLISH:-127.0.0.1:33002}:8080
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: ${MODELGATE_LOG_MAX_SIZE:-10m}
+        max-file: "${MODELGATE_LOG_MAX_FILES:-5}"
+
+volumes:
+  modelgate-data:
+
+networks:
+  default:
+    name: ${MODELGATE_NETWORK_NAME:-modelgate_default}
+    external: true
