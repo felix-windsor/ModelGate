@@ -11,7 +11,7 @@ async fn current_schema_migration_preserves_legacy_requests_and_attempts() {
     let mut connection = PgConnection::connect(&database_url)
         .await
         .expect("connect to MODELGATE_TEST_DATABASE_URL");
-    let schema = format!("modelport_migration_{}", Uuid::new_v4().simple());
+    let schema = format!("modelgate_migration_{}", Uuid::new_v4().simple());
     connection
         .execute(format!("CREATE SCHEMA {schema}").as_str())
         .await
@@ -40,7 +40,7 @@ async fn current_schema_migration_preserves_legacy_requests_and_attempts() {
         .await?;
 
         sqlx::query(
-            "INSERT INTO modelport_gateway_requests (
+            "INSERT INTO modelgate_gateway_requests (
                 ledger_id, request_id,
                 organization_id, project_id, environment_id,
                 principal_id, client_protocol, requested_model, stream,
@@ -57,7 +57,7 @@ async fn current_schema_migration_preserves_legacy_requests_and_attempts() {
         .execute(&mut connection)
         .await?;
         sqlx::query(
-            "INSERT INTO modelport_provider_attempts (
+            "INSERT INTO modelgate_provider_attempts (
                 attempt_id, request_ledger_id,
                 organization_id, project_id, environment_id,
                 provider_id, resolved_model, provider_protocol,
@@ -127,24 +127,24 @@ async fn current_schema_migration_preserves_legacy_requests_and_attempts() {
                 retry_count,
                 fallback_from_provider,
                 latency_ms
-             FROM modelport_gateway_requests
+             FROM modelgate_gateway_requests
              WHERE ledger_id = 'ldr_legacy'",
         )
         .fetch_one(&mut connection)
         .await?;
         let attempt_count =
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelport_provider_attempts")
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelgate_provider_attempts")
                 .fetch_one(&mut connection)
                 .await?;
         let last_attempt = sqlx::query_as::<_, (i32, Option<String>, i64)>(
             "SELECT retry_count, fallback_from_provider, latency_ms
-             FROM modelport_provider_attempts
+             FROM modelgate_provider_attempts
              WHERE attempt_id = 'att_legacy_2'",
         )
         .fetch_one(&mut connection)
         .await?;
         let routing_table_exists = sqlx::query_scalar::<_, bool>(
-            "SELECT to_regclass('modelport_routing_decisions') IS NOT NULL",
+            "SELECT to_regclass('modelgate_routing_decisions') IS NOT NULL",
         )
         .fetch_one(&mut connection)
         .await?;
@@ -202,12 +202,12 @@ async fn embedded_migrations_preserve_restored_operational_row_counts() {
         .await
         .expect("connect to restored migration-drill database");
     let requests_before =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelport_gateway_requests")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelgate_gateway_requests")
             .fetch_one(&pool)
             .await
             .expect("count requests before migration");
     let attempts_before =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelport_provider_attempts")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelgate_provider_attempts")
             .fetch_one(&pool)
             .await
             .expect("count attempts before migration");
@@ -218,18 +218,18 @@ async fn embedded_migrations_preserve_restored_operational_row_counts() {
         .expect("apply embedded migrations to restored database");
 
     let requests_after =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelport_gateway_requests")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelgate_gateway_requests")
             .fetch_one(&pool)
             .await
             .expect("count requests after migration");
     let attempts_after =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelport_provider_attempts")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelgate_provider_attempts")
             .fetch_one(&pool)
             .await
             .expect("count attempts after migration");
     let incomplete_backfill = sqlx::query_scalar::<_, i64>(
         "SELECT count(*)
-         FROM modelport_gateway_requests
+         FROM modelgate_gateway_requests
          WHERE username IS NULL
             OR request_path IS NULL
             OR traffic_class IS NULL

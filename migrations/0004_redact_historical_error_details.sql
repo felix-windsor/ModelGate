@@ -33,10 +33,10 @@ AS $$
     END
 $$;
 
-UPDATE modelport_gateway_requests
+UPDATE modelgate_gateway_requests
 SET error_message = pg_temp.modelgate_safe_error(error_message)
 WHERE error_message IS NOT NULL;
 
-UPDATE modelport_provider_attempts
+UPDATE modelgate_provider_attempts
 SET error_message = pg_temp.modelgate_safe_error(error_message)
 WHERE error_message IS NOT NULL;

@@ -839,7 +839,7 @@ impl EnterpriseLedger {
                 let mut transaction = pool.begin().await?;
                 ensure_tenant_catalog(&mut transaction, &request.tenant).await?;
                 let result = sqlx::query(
-                    "INSERT INTO modelport_gateway_requests (
+                    "INSERT INTO modelgate_gateway_requests (
                         ledger_id, request_id,
                         organization_id, project_id, environment_id,
                         principal_id, username,
@@ -894,7 +894,7 @@ impl EnterpriseLedger {
                     })?;
                     let existing = sqlx::query_as::<_, (String, String)>(
                         "SELECT request_fingerprint, state
-                         FROM modelport_gateway_requests
+                         FROM modelgate_gateway_requests
                          WHERE organization_id = $1
                            AND project_id = $2
                            AND environment_id = $3
@@ -913,7 +913,7 @@ impl EnterpriseLedger {
                 }
                 if let Some(decision) = &metadata.routing_decision {
                     sqlx::query(
-                        "INSERT INTO modelport_routing_decisions (
+                        "INSERT INTO modelgate_routing_decisions (
                             decision_id, request_ledger_id,
                             organization_id, project_id, environment_id,
                             route_group_id, routing_profile, routing_mode, policy_version,
@@ -1055,7 +1055,7 @@ impl EnterpriseLedger {
             LedgerBackend::Postgres(pool) => {
                 let mut transaction = pool.begin().await?;
                 sqlx::query(
-                    "INSERT INTO modelport_provider_attempts (
+                    "INSERT INTO modelgate_provider_attempts (
                         attempt_id, request_ledger_id,
                         organization_id, project_id, environment_id,
                         provider_id, resolved_model, provider_protocol,
@@ -1063,7 +1063,7 @@ impl EnterpriseLedger {
                     )
                     SELECT $1, ledger_id, organization_id, project_id, environment_id,
                            $6, $7, $8, $9, now() + ($10 * interval '1 second')
-                    FROM modelport_gateway_requests
+                    FROM modelgate_gateway_requests
                     WHERE ledger_id = $2
                       AND organization_id = $3
                       AND project_id = $4
@@ -1091,7 +1091,7 @@ impl EnterpriseLedger {
                     }
                 })?;
                 sqlx::query(
-                    "INSERT INTO modelport_budget_accounts (
+                    "INSERT INTO modelgate_budget_accounts (
                         organization_id, project_id, environment_id, currency
                      ) VALUES ($1, $2, $3, 'USD')
                      ON CONFLICT (organization_id, project_id, environment_id, currency)
@@ -1103,7 +1103,7 @@ impl EnterpriseLedger {
                 .execute(&mut *transaction)
                 .await?;
                 let reserved = sqlx::query_as::<_, (Option<i64>, i64, i64)>(
-                    "UPDATE modelport_budget_accounts
+                    "UPDATE modelgate_budget_accounts
                      SET reserved_microunits = reserved_microunits + $1,
                          version = version + 1,
                          updated_at = now()
@@ -1130,7 +1130,7 @@ impl EnterpriseLedger {
                     )));
                 }
                 sqlx::query(
-                    "INSERT INTO modelport_budget_reservations (
+                    "INSERT INTO modelgate_budget_reservations (
                         reservation_id,
                         organization_id, project_id, environment_id, currency,
                         request_ledger_id, attempt_id, reserved_microunits
@@ -1201,7 +1201,7 @@ impl EnterpriseLedger {
                 .await?;
                 if !updated {
                     let state = sqlx::query_scalar::<_, String>(
-                        "SELECT state FROM modelport_provider_attempts
+                        "SELECT state FROM modelgate_provider_attempts
                          WHERE attempt_id = $1
                            AND organization_id = $2
                            AND project_id = $3
@@ -1310,7 +1310,7 @@ impl EnterpriseLedger {
                         })
                         .unwrap_or((None, None, None, None));
                 sqlx::query(
-                    "UPDATE modelport_gateway_requests
+                    "UPDATE modelgate_gateway_requests
                      SET provider_id = $1,
                          resolved_model = $2,
                          provider_protocol = $3,
@@ -1442,7 +1442,7 @@ impl EnterpriseLedger {
                 let lease_ttl = duration_secs_i32(self.lease_ttl);
                 let mut transaction = pool.begin().await?;
                 sqlx::query(
-                    "UPDATE modelport_gateway_requests
+                    "UPDATE modelgate_gateway_requests
                      SET lease_expires_at = now() + ($1 * interval '1 second'),
                          updated_at = now()
                      WHERE ledger_id = $2
@@ -1461,7 +1461,7 @@ impl EnterpriseLedger {
                 .execute(&mut *transaction)
                 .await?;
                 sqlx::query(
-                    "UPDATE modelport_provider_attempts
+                    "UPDATE modelgate_provider_attempts
                      SET lease_expires_at = now() + ($1 * interval '1 second'),
                          updated_at = now()
                      WHERE request_ledger_id = $2
@@ -1520,7 +1520,7 @@ impl EnterpriseLedger {
             LedgerBackend::Postgres(pool) => {
                 let mut transaction = pool.begin().await?;
                 let expired_attempts = sqlx::query(
-                    "UPDATE modelport_provider_attempts
+                    "UPDATE modelgate_provider_attempts
                      SET state = 'failed',
                          status_code = 500,
                          terminal_reason = 'lease_expired_unreconciled',
@@ -1552,7 +1552,7 @@ impl EnterpriseLedger {
                     .await?;
                 }
                 let requests = sqlx::query(
-                    "UPDATE modelport_gateway_requests
+                    "UPDATE modelgate_gateway_requests
                      SET state = 'failed',
                          status_code = 500,
                          terminal_reason = 'lease_expired_unreconciled',
@@ -1675,7 +1675,7 @@ impl EnterpriseLedger {
                         count(DISTINCT organization_id)::bigint AS organization_count,
                         count(DISTINCT (organization_id, project_id))::bigint AS project_count,
                         count(DISTINCT (organization_id, project_id, environment_id))::bigint AS environment_count
-                     FROM modelport_gateway_requests",
+                     FROM modelgate_gateway_requests",
                 )
                 .fetch_one(pool)
                 .await?;
@@ -1868,7 +1868,7 @@ impl EnterpriseLedger {
                 count(r.first_byte_latency_ms)::bigint AS first_byte_latency_sample_count,
                 (EXTRACT(EPOCH FROM min(r.created_at)) * 1000)::bigint AS first_timestamp_ms,
                 (EXTRACT(EPOCH FROM max(r.created_at)) * 1000)::bigint AS last_timestamp_ms
-             FROM modelport_gateway_requests r",
+             FROM modelgate_gateway_requests r",
         );
         push_operational_log_filters(&mut summary_query, query);
         let summary_row = summary_query.build().fetch_one(pool).await?;
@@ -1974,7 +1974,7 @@ impl EnterpriseLedger {
                 COALESCE(sum(cache_write_tokens), 0)::bigint AS cache_write_tokens,
                 COALESCE(sum(cache_read_tokens), 0)::bigint AS cache_read_tokens,
                 COALESCE(sum(cost_amount_microunits), 0)::bigint AS cost_microunits
-             FROM modelport_gateway_requests
+             FROM modelgate_gateway_requests
              WHERE state <> 'started'
                AND traffic_class = 'business'
                AND created_at >= to_timestamp($1::double precision / 1000.0)
@@ -2056,7 +2056,7 @@ impl EnterpriseLedger {
                 COALESCE(sum(cache_write_tokens), 0)::bigint AS cache_write_tokens,
                 COALESCE(sum(cache_read_tokens), 0)::bigint AS cache_read_tokens,
                 COALESCE(sum(cost_amount_microunits), 0)::bigint AS cost_microunits
-             FROM modelport_gateway_requests
+             FROM modelgate_gateway_requests
              WHERE state <> 'started'
                AND traffic_class = 'business'
                AND created_at >= to_timestamp($1::double precision / 1000.0)
@@ -2113,7 +2113,7 @@ impl EnterpriseLedger {
                     input_tokens + output_tokens + cache_write_tokens + cache_read_tokens
                 ), 0)::bigint AS tokens,
                 COALESCE(sum(cost_amount_microunits), 0)::bigint AS cost_microunits
-             FROM modelport_gateway_requests
+             FROM modelgate_gateway_requests
              WHERE state <> 'started'
                AND traffic_class = 'business'
                AND created_at >= to_timestamp($1::double precision / 1000.0)
@@ -2207,7 +2207,7 @@ impl EnterpriseLedger {
                 floor(COALESCE(avg(latency_ms), 0))::bigint AS avg,
                 COALESCE(max(latency_ms), 0)::bigint AS max,
                 count(*)::bigint AS count
-             FROM modelport_gateway_requests
+             FROM modelgate_gateway_requests
              WHERE state <> 'started'
                AND created_at >= to_timestamp($1::double precision / 1000.0)",
         )
@@ -2224,7 +2224,7 @@ impl EnterpriseLedger {
                 floor(COALESCE(avg(latency_ms), 0))::bigint AS avg,
                 COALESCE(max(latency_ms), 0)::bigint AS max,
                 count(*)::bigint AS count
-             FROM modelport_gateway_requests
+             FROM modelgate_gateway_requests
              WHERE state <> 'started'
                AND created_at >= to_timestamp($1::double precision / 1000.0)
              GROUP BY COALESCE(resolved_model, requested_model, 'unknown')
@@ -2244,7 +2244,7 @@ impl EnterpriseLedger {
                 floor(COALESCE(avg(latency_ms), 0))::bigint AS avg,
                 COALESCE(max(latency_ms), 0)::bigint AS max,
                 count(*)::bigint AS count
-             FROM modelport_gateway_requests
+             FROM modelgate_gateway_requests
              WHERE state <> 'started'
                AND created_at >= to_timestamp($1::double precision / 1000.0)
              GROUP BY COALESCE(provider_id, 'unrouted')
@@ -2366,7 +2366,7 @@ impl EnterpriseLedger {
                             input_tokens + output_tokens
                             + cache_write_tokens + cache_read_tokens
                         ), 0)::bigint AS tokens_today
-                     FROM modelport_gateway_requests
+                     FROM modelgate_gateway_requests
                      WHERE state <> 'started'
                        AND api_key_id IS NOT NULL
                        AND created_at >= (
@@ -2393,7 +2393,7 @@ impl EnterpriseLedger {
                         COALESCE(sum(cost_amount_microunits) FILTER (
                             WHERE chargeable
                         ), 0)::bigint AS monthly_spend_microunits
-                     FROM modelport_gateway_requests
+                     FROM modelgate_gateway_requests
                      WHERE state <> 'started'
                        AND team_id IS NOT NULL
                        AND created_at >= (
@@ -2405,7 +2405,7 @@ impl EnterpriseLedger {
                 .await?;
                 let user_rows = sqlx::query(
                     "SELECT principal_id, count(*)::bigint AS requests_24h
-                     FROM modelport_gateway_requests
+                     FROM modelgate_gateway_requests
                      WHERE state <> 'started'
                        AND created_at >= now() - interval '24 hours'
                      GROUP BY principal_id",
@@ -2587,7 +2587,7 @@ impl EnterpriseLedger {
                             FILTER (WHERE team_id = $2
                                 AND created_at >= now() - interval '30 days'), 0)::bigint
                             AS team_month
-                     FROM modelport_gateway_requests
+                     FROM modelgate_gateway_requests
                      WHERE state <> 'started'
                        AND chargeable
                        AND (($1::text IS NOT NULL AND api_key_id = $1)
@@ -2650,7 +2650,7 @@ impl EnterpriseLedger {
                         ), 0)::bigint AS tokens,
                         COALESCE(sum(cost_amount_microunits), 0)::bigint
                             AS cost_microunits
-                     FROM modelport_gateway_requests
+                     FROM modelgate_gateway_requests
                      WHERE principal_id = $1
                        AND state <> 'started'
                        AND chargeable
@@ -2692,7 +2692,7 @@ impl EnterpriseLedger {
             }
             LedgerBackend::Postgres(pool) => {
                 sqlx::query(
-                    "INSERT INTO modelport_audit_events (
+                    "INSERT INTO modelgate_audit_events (
                         event_id, activity_type, actor_id, actor_name,
                         target, message, severity
                      ) VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -2728,14 +2728,14 @@ impl EnterpriseLedger {
             }
             LedgerBackend::Postgres(pool) => {
                 let total =
-                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelport_audit_events")
+                    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM modelgate_audit_events")
                         .fetch_one(pool)
                         .await?;
                 let rows = sqlx::query(
                     "SELECT event_id, activity_type, actor_id, actor_name,
                             target, message, severity,
                             (EXTRACT(EPOCH FROM occurred_at) * 1000)::bigint AS occurred_at_ms
-                     FROM modelport_audit_events
+                     FROM modelgate_audit_events
                      ORDER BY occurred_at DESC, event_id DESC
                      LIMIT $1",
                 )
@@ -2885,13 +2885,13 @@ impl EnterpriseLedger {
             }
             LedgerBackend::Postgres(pool) => {
                 sqlx::query(
-                    "INSERT INTO modelport_budget_accounts (
+                    "INSERT INTO modelgate_budget_accounts (
                         organization_id, project_id, environment_id, currency, limit_microunits
                      ) VALUES ($1, $2, $3, 'USD', $4)
                      ON CONFLICT (organization_id, project_id, environment_id, currency)
                      DO UPDATE SET
                          limit_microunits = EXCLUDED.limit_microunits,
-                         version = modelport_budget_accounts.version + 1,
+                         version = modelgate_budget_accounts.version + 1,
                          updated_at = now()",
                 )
                 .bind(&tenant.organization_id)
@@ -2941,7 +2941,7 @@ impl EnterpriseLedger {
             LedgerBackend::Postgres(pool) => {
                 let mut transaction = pool.begin().await?;
                 sqlx::query(
-                    "INSERT INTO modelport_budget_accounts (
+                    "INSERT INTO modelgate_budget_accounts (
                         organization_id, project_id, environment_id, currency
                      ) VALUES ($1, $2, $3, 'USD')
                      ON CONFLICT (organization_id, project_id, environment_id, currency)
@@ -2953,7 +2953,7 @@ impl EnterpriseLedger {
                 .execute(&mut *transaction)
                 .await?;
                 let updated = sqlx::query(
-                    "UPDATE modelport_budget_accounts
+                    "UPDATE modelgate_budget_accounts
                      SET settled_microunits = settled_microunits + $1,
                          version = version + 1,
                          updated_at = now()
@@ -2975,7 +2975,7 @@ impl EnterpriseLedger {
                     ));
                 }
                 sqlx::query(
-                    "INSERT INTO modelport_budget_events (
+                    "INSERT INTO modelgate_budget_events (
                         event_id,
                         organization_id, project_id, environment_id, currency,
                         event_type, reserved_delta_microunits, settled_delta_microunits,
@@ -3059,7 +3059,7 @@ async fn ensure_tenant_catalog(
     tenant: &TenantKey,
 ) -> Result<(), AppError> {
     sqlx::query(
-        "INSERT INTO modelport_organizations (organization_id, display_name)
+        "INSERT INTO modelgate_organizations (organization_id, display_name)
          VALUES ($1, $1)
          ON CONFLICT (organization_id) DO NOTHING",
     )
@@ -3067,7 +3067,7 @@ async fn ensure_tenant_catalog(
     .execute(&mut **transaction)
     .await?;
     sqlx::query(
-        "INSERT INTO modelport_projects (organization_id, project_id, display_name)
+        "INSERT INTO modelgate_projects (organization_id, project_id, display_name)
          VALUES ($1, $2, $2)
          ON CONFLICT (organization_id, project_id) DO NOTHING",
     )
@@ -3076,7 +3076,7 @@ async fn ensure_tenant_catalog(
     .execute(&mut **transaction)
     .await?;
     sqlx::query(
-        "INSERT INTO modelport_environments (
+        "INSERT INTO modelgate_environments (
              organization_id, project_id, environment_id, display_name
          ) VALUES ($1, $2, $3, $3)
          ON CONFLICT (organization_id, project_id, environment_id) DO NOTHING",
@@ -3098,9 +3098,9 @@ async fn update_terminal_record_pg(
     outcome: &LedgerOutcome,
 ) -> Result<bool, AppError> {
     let table = if request_record {
-        "modelport_gateway_requests"
+        "modelgate_gateway_requests"
     } else {
-        "modelport_provider_attempts"
+        "modelgate_provider_attempts"
     };
     let id_column = if request_record {
         "ledger_id"
@@ -3269,7 +3269,7 @@ async fn settle_budget_pg(
 ) -> Result<(), AppError> {
     let settled_microunits = cost_microunits(outcome.estimate.cost_estimate);
     let reservation = sqlx::query_as::<_, (String, i64)>(
-        "UPDATE modelport_budget_reservations
+        "UPDATE modelgate_budget_reservations
          SET state = 'settled',
              settled_microunits = $1,
              evidence_source = $2,
@@ -3294,7 +3294,7 @@ async fn settle_budget_pg(
     .await?
     .ok_or_else(|| AppError::Database("open budget reservation is missing".to_owned()))?;
     let account = sqlx::query(
-        "UPDATE modelport_budget_accounts
+        "UPDATE modelgate_budget_accounts
          SET reserved_microunits = reserved_microunits - $1,
              settled_microunits = settled_microunits + $2,
              version = version + 1,
@@ -3338,7 +3338,7 @@ async fn release_budget_pg(
     tenant: &TenantKey,
 ) -> Result<(), AppError> {
     let reservation = sqlx::query_as::<_, (String, String, i64)>(
-        "UPDATE modelport_budget_reservations
+        "UPDATE modelgate_budget_reservations
          SET state = 'released',
              evidence_source = 'lease-expired',
              billing_mode = 'unreconciled',
@@ -3361,7 +3361,7 @@ async fn release_budget_pg(
         return Ok(());
     };
     let account = sqlx::query(
-        "UPDATE modelport_budget_accounts
+        "UPDATE modelgate_budget_accounts
          SET reserved_microunits = reserved_microunits - $1,
              version = version + 1,
              updated_at = now()
@@ -3417,7 +3417,7 @@ async fn insert_budget_event_pg(
     estimate: UsageEstimate,
 ) -> Result<(), AppError> {
     sqlx::query(
-        "INSERT INTO modelport_budget_events (
+        "INSERT INTO modelgate_budget_events (
             event_id,
             organization_id, project_id, environment_id, currency,
             reservation_id, request_ledger_id, attempt_id,
@@ -3637,7 +3637,7 @@ fn budget_exceeded(account: &MemoryBudgetAccount, requested: i64) -> AppError {
 }
 
 const REQUEST_COUNT_SQL: &str = "SELECT count(*)::bigint
-    FROM modelport_gateway_requests r
+    FROM modelgate_gateway_requests r
     WHERE
         ($1::text IS NULL OR r.state = $1)
         AND ($2::text IS NULL OR r.client_protocol = $2)
@@ -3695,13 +3695,13 @@ const REQUEST_LIST_SQL: &str = "SELECT
         (EXTRACT(EPOCH FROM r.created_at) * 1000)::bigint AS created_at_ms,
         (EXTRACT(EPOCH FROM r.updated_at) * 1000)::bigint AS updated_at_ms,
         (EXTRACT(EPOCH FROM r.completed_at) * 1000)::bigint AS completed_at_ms,
-        (SELECT count(*) FROM modelport_provider_attempts a
+        (SELECT count(*) FROM modelgate_provider_attempts a
          WHERE a.request_ledger_id = r.ledger_id
            AND a.organization_id = r.organization_id
            AND a.project_id = r.project_id
            AND a.environment_id = r.environment_id)::bigint AS attempt_count
-    FROM modelport_gateway_requests r
-    LEFT JOIN modelport_routing_decisions d
+    FROM modelgate_gateway_requests r
+    LEFT JOIN modelgate_routing_decisions d
       ON d.request_ledger_id = r.ledger_id
      AND d.organization_id = r.organization_id
      AND d.project_id = r.project_id
@@ -3770,8 +3770,8 @@ const OPERATIONAL_LOG_SELECT_SQL: &str = "SELECT
         (EXTRACT(EPOCH FROM r.updated_at) * 1000)::bigint AS updated_at_ms,
         (EXTRACT(EPOCH FROM r.completed_at) * 1000)::bigint AS completed_at_ms,
         0::bigint AS attempt_count
-    FROM modelport_gateway_requests r
-    LEFT JOIN modelport_routing_decisions d
+    FROM modelgate_gateway_requests r
+    LEFT JOIN modelgate_routing_decisions d
       ON d.request_ledger_id = r.ledger_id
      AND d.organization_id = r.organization_id
      AND d.project_id = r.project_id
@@ -3814,13 +3814,13 @@ const REQUEST_DETAIL_SQL: &str = "SELECT
         (EXTRACT(EPOCH FROM r.created_at) * 1000)::bigint AS created_at_ms,
         (EXTRACT(EPOCH FROM r.updated_at) * 1000)::bigint AS updated_at_ms,
         (EXTRACT(EPOCH FROM r.completed_at) * 1000)::bigint AS completed_at_ms,
-        (SELECT count(*) FROM modelport_provider_attempts a
+        (SELECT count(*) FROM modelgate_provider_attempts a
          WHERE a.request_ledger_id = r.ledger_id
            AND a.organization_id = r.organization_id
            AND a.project_id = r.project_id
            AND a.environment_id = r.environment_id)::bigint AS attempt_count
-    FROM modelport_gateway_requests r
-    LEFT JOIN modelport_routing_decisions d
+    FROM modelgate_gateway_requests r
+    LEFT JOIN modelgate_routing_decisions d
       ON d.request_ledger_id = r.ledger_id
      AND d.organization_id = r.organization_id
      AND d.project_id = r.project_id
@@ -3840,7 +3840,7 @@ const ATTEMPT_LIST_SQL: &str = "SELECT
         (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms,
         (EXTRACT(EPOCH FROM updated_at) * 1000)::bigint AS updated_at_ms,
         (EXTRACT(EPOCH FROM completed_at) * 1000)::bigint AS completed_at_ms
-    FROM modelport_provider_attempts
+    FROM modelgate_provider_attempts
     WHERE request_ledger_id = $1
     ORDER BY created_at, attempt_id";
 
@@ -3848,7 +3848,7 @@ const BUDGET_ACCOUNT_SQL: &str = "SELECT
         organization_id, project_id, environment_id, currency,
         limit_microunits, reserved_microunits, settled_microunits, version,
         (EXTRACT(EPOCH FROM updated_at) * 1000)::bigint AS updated_at_ms
-    FROM modelport_budget_accounts
+    FROM modelgate_budget_accounts
     WHERE organization_id = $1
       AND project_id = $2
       AND environment_id = $3
@@ -3861,7 +3861,7 @@ const BUDGET_EVENTS_SQL: &str = "SELECT
         evidence_source, billing_mode, reason, actor_id,
         input_tokens, output_tokens, cache_write_tokens, cache_read_tokens,
         (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms
-    FROM modelport_budget_events
+    FROM modelgate_budget_events
     WHERE organization_id = $1
       AND project_id = $2
       AND environment_id = $3
@@ -4967,18 +4967,18 @@ mod tests {
         };
         sqlx::query(
             "TRUNCATE TABLE
-                modelport_budget_events,
-                modelport_budget_reservations,
-                modelport_routing_feedback,
-                modelport_routing_decisions,
-                modelport_provider_attempts,
-                modelport_gateway_requests",
+                modelgate_budget_events,
+                modelgate_budget_reservations,
+                modelgate_routing_feedback,
+                modelgate_routing_decisions,
+                modelgate_provider_attempts,
+                modelgate_gateway_requests",
         )
         .execute(pool)
         .await
         .unwrap();
         sqlx::query(
-            "UPDATE modelport_budget_accounts
+            "UPDATE modelgate_budget_accounts
              SET limit_microunits = NULL,
                  reserved_microunits = 0,
                  settled_microunits = 0,
@@ -5113,12 +5113,12 @@ mod tests {
 
         sqlx::query(
             "TRUNCATE TABLE
-                modelport_budget_events,
-                modelport_budget_reservations,
-                modelport_routing_feedback,
-                modelport_routing_decisions,
-                modelport_provider_attempts,
-                modelport_gateway_requests",
+                modelgate_budget_events,
+                modelgate_budget_reservations,
+                modelgate_routing_feedback,
+                modelgate_routing_decisions,
+                modelgate_provider_attempts,
+                modelgate_gateway_requests",
         )
         .execute(pool)
         .await
@@ -5186,18 +5186,18 @@ mod tests {
 
         sqlx::query(
             "TRUNCATE TABLE
-                modelport_budget_events,
-                modelport_budget_reservations,
-                modelport_routing_feedback,
-                modelport_routing_decisions,
-                modelport_provider_attempts,
-                modelport_gateway_requests",
+                modelgate_budget_events,
+                modelgate_budget_reservations,
+                modelgate_routing_feedback,
+                modelgate_routing_decisions,
+                modelgate_provider_attempts,
+                modelgate_gateway_requests",
         )
         .execute(pool)
         .await
         .unwrap();
         sqlx::query(
-            "UPDATE modelport_budget_accounts
+            "UPDATE modelgate_budget_accounts
              SET limit_microunits = NULL,
                  reserved_microunits = 0,
                  settled_microunits = 0,
