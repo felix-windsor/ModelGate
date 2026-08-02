@@ -7,6 +7,10 @@ source "$SCRIPT_DIR/lib.sh"
 
 mode="mock"
 timeout_secs=60
+max_tokens="${MODELGATE_TOOL_USE_MAX_TOKENS:-128}"
+configured_provider_id="${MODELGATE_TOOL_USE_PROVIDER_ID:-}"
+configured_model="${MODELGATE_TOOL_USE_MODEL:-tool-acceptance-model}"
+configured_mock_port="${MODELGATE_TOOL_USE_MOCK_PORT:-0}"
 
 usage() {
   cat <<'USAGE'
@@ -19,10 +23,14 @@ Options:
   --mock               Use local mock upstream. Default.
   --upstream           Use the configured default provider and make real upstream Tool Use calls.
   --timeout SECONDS    Per-request timeout. Default: 60.
+  --max-tokens N       Output-token budget for real Tool Use calls. Default: 128.
+                       Increase this for reasoning models that think before answering.
   -h, --help           Show this help.
 
 Required in --mock mode:
-  MODELGATE_ADMIN_PASSWORD must be set so the script can create and clean up a temporary provider.
+  Either configure MODELGATE_TOOL_USE_PROVIDER_ID, MODELGATE_TOOL_USE_MODEL,
+  and MODELGATE_TOOL_USE_MOCK_PORT for an organization-approved test provider,
+  or set MODELGATE_ADMIN_PASSWORD for the temporary-provider compatibility path.
 
 USAGE
 }
@@ -44,6 +52,13 @@ while [[ "$#" -gt 0 ]]; do
       fi
       shift 2
       ;;
+    --max-tokens)
+      max_tokens="${2:-}"
+      if [[ -z "$max_tokens" || ! "$max_tokens" =~ ^[0-9]+$ || "$max_tokens" -lt 1 ]]; then
+        die "--max-tokens requires a positive integer"
+      fi
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -53,6 +68,10 @@ while [[ "$#" -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ -z "$max_tokens" || ! "$max_tokens" =~ ^[0-9]+$ || "$max_tokens" -lt 1 ]]; then
+  die "MODELGATE_TOOL_USE_MAX_TOKENS must be a positive integer"
+fi
 
 load_env
 
@@ -75,14 +94,15 @@ temp_files=("$cookie_file" "$body_file" "$mock_server_file" "$mock_ready_file" "
 
 admin_username="${MODELGATE_ADMIN_USERNAME:-admin}"
 admin_password="${MODELGATE_ADMIN_PASSWORD:-}"
-provider_id=""
+provider_id="$configured_provider_id"
 mock_pid=""
 mock_port=""
 mock_host=""
 test_model=""
+managed_provider=0
 
 cleanup() {
-  if [[ -n "$provider_id" ]]; then
+  if [[ "$managed_provider" == "1" && -n "$provider_id" ]]; then
     curl_local -sS -m 10 -b "$cookie_file" \
       -H 'X-ModelGate-CSRF: 1' \
       -X DELETE "$(base_url)/admin/providers/$provider_id?force=true" >/dev/null 2>&1 || true
@@ -155,9 +175,11 @@ message_request() {
   node -e '
     const model = process.argv[1];
     const stream = process.argv[2] === "true";
+    const maxTokens = Number(process.argv[3]);
     process.stdout.write(JSON.stringify({
       model,
-      max_tokens: 128,
+      max_tokens: maxTokens,
+      temperature: 0,
       stream,
       tools: [{
         name: "read_file",
@@ -180,16 +202,59 @@ message_request() {
         content: "Use read_file on Cargo.toml."
       }]
     }));
-  ' "$model" "$stream"
+  ' "$model" "$stream" "$max_tokens"
+}
+
+parallel_tool_request() {
+  local model="$1"
+  local stream="$2"
+  node -e '
+    const model = process.argv[1];
+    const stream = process.argv[2] === "true";
+    const maxTokens = Number(process.argv[3]);
+    process.stdout.write(JSON.stringify({
+      model,
+      max_tokens: maxTokens,
+      temperature: 0,
+      stream,
+      tools: [
+        {
+          name: "read_file",
+          input_schema: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+            additionalProperties: false
+          }
+        },
+        {
+          name: "lookup_symbol",
+          input_schema: {
+            type: "object",
+            properties: { symbol: { type: "string" } },
+            required: ["symbol"],
+            additionalProperties: false
+          }
+        }
+      ],
+      tool_choice: { type: "auto", disable_parallel_tool_use: false },
+      messages: [{
+        role: "user",
+        content: "MODELGATE_PARALLEL_TOOL_FIXTURE"
+      }]
+    }));
+  ' "$model" "$stream" "$max_tokens"
 }
 
 tool_result_request() {
   local model="$1"
   node -e '
     const model = process.argv[1];
+    const maxTokens = Number(process.argv[2]);
     process.stdout.write(JSON.stringify({
       model,
-      max_tokens: 128,
+      max_tokens: maxTokens,
+      temperature: 0,
       messages: [
         {
           role: "assistant",
@@ -214,7 +279,7 @@ tool_result_request() {
         }
       ]
     }));
-  ' "$model"
+  ' "$model" "$max_tokens"
 }
 
 invalid_tool_choice_request() {
@@ -263,12 +328,55 @@ duplicate_tool_result_request() {
   ' "$model"
 }
 
+strict_response_guard_request() {
+  local model="$1"
+  local tool_name="$2"
+  local prompt="$3"
+  node -e '
+    process.stdout.write(JSON.stringify({
+      model: process.argv[1],
+      max_tokens: 64,
+      tools: [{
+        name: process.argv[2],
+        input_schema: { type: "object" }
+      }],
+      tool_choice: { type: "tool", name: process.argv[2] },
+      messages: [{ role: "user", content: process.argv[3] }]
+    }));
+  ' "$model" "$tool_name" "$prompt"
+}
+
+strict_schema_guard_request() {
+  local model="$1"
+  node -e '
+    process.stdout.write(JSON.stringify({
+      model: process.argv[1],
+      max_tokens: 64,
+      tools: [{
+        name: "read_file",
+        input_schema: {
+          type: "object",
+          properties: {
+            path: { type: "string", minLength: 1 },
+            encoding: { enum: ["utf8", "base64"] }
+          },
+          required: ["path", "encoding"],
+          additionalProperties: false
+        }
+      }],
+      tool_choice: { type: "tool", name: "read_file" },
+      messages: [{ role: "user", content: "MODELGATE_SCHEMA_MISMATCH_FIXTURE" }]
+    }));
+  ' "$model"
+}
+
 post_message() {
   local payload="$1"
   curl_local -sS -m "$timeout_secs" \
     -o "$body_file" \
     -w '%{http_code}' \
     -H "x-api-key: $MODELGATE_AUTH_TOKEN" \
+    -H 'x-modelgate-traffic-class: synthetic' \
     -H 'Content-Type: application/json' \
     "$(base_url)/v1/messages" \
     -d "$payload" || true
@@ -280,6 +388,7 @@ post_message_stream() {
     -o "$body_file" \
     -w '%{http_code}' \
     -H "x-api-key: $MODELGATE_AUTH_TOKEN" \
+    -H 'x-modelgate-traffic-class: synthetic' \
     -H 'Content-Type: application/json' \
     "$(base_url)/v1/messages" \
     -d "$payload" || true
@@ -314,7 +423,7 @@ assert_tool_stream() {
     const fs = require("fs");
     const raw = fs.readFileSync(process.argv[1], "utf8");
     let sawToolStart = false;
-    let sawJsonDelta = false;
+    let inputJson = "";
     let sawStopReason = false;
     let currentEvent = "";
     for (const line of raw.split(/\r?\n/)) {
@@ -330,8 +439,8 @@ assert_tool_stream() {
       if (currentEvent === "content_block_start" && parsed?.content_block?.type === "tool_use" && parsed.content_block.name === "read_file") {
         sawToolStart = true;
       }
-      if (currentEvent === "content_block_delta" && parsed?.delta?.type === "input_json_delta" && String(parsed.delta.partial_json || "").includes("Cargo.toml")) {
-        sawJsonDelta = true;
+      if (currentEvent === "content_block_delta" && parsed?.delta?.type === "input_json_delta") {
+        inputJson += String(parsed.delta.partial_json || "");
       }
       if (currentEvent === "message_delta" && parsed?.delta?.stop_reason === "tool_use") {
         sawStopReason = true;
@@ -341,12 +450,104 @@ assert_tool_stream() {
       console.error("missing streaming tool_use start");
       process.exit(1);
     }
-    if (!sawJsonDelta) {
+    if (!inputJson) {
       console.error("missing streaming input_json_delta");
+      process.exit(1);
+    }
+    let input;
+    try {
+      input = JSON.parse(inputJson);
+    } catch (error) {
+      console.error(`streaming input_json_delta did not form valid JSON: ${inputJson}`);
+      process.exit(1);
+    }
+    if (input?.path !== "Cargo.toml") {
+      console.error(`unexpected streaming tool input: ${JSON.stringify(input)}`);
       process.exit(1);
     }
     if (!sawStopReason) {
       console.error("missing streaming tool_use stop_reason");
+      process.exit(1);
+    }
+  ' "$body_file"
+}
+
+assert_parallel_tool_response() {
+  node -e '
+    const fs = require("fs");
+    const body = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const calls = (body.content || []).filter((block) => block?.type === "tool_use");
+    if (calls.length !== 2) {
+      console.error(`expected two parallel tool_use blocks, got ${calls.length}`);
+      process.exit(1);
+    }
+    if (new Set(calls.map((call) => call.id)).size !== 2) {
+      console.error("parallel tool_use IDs are not unique");
+      process.exit(1);
+    }
+    const byName = Object.fromEntries(calls.map((call) => [call.name, call.input]));
+    if (byName.read_file?.path !== "Cargo.toml") {
+      console.error(`unexpected read_file input: ${JSON.stringify(byName.read_file)}`);
+      process.exit(1);
+    }
+    if (byName.lookup_symbol?.symbol !== "ToolResponsePolicy") {
+      console.error(`unexpected lookup_symbol input: ${JSON.stringify(byName.lookup_symbol)}`);
+      process.exit(1);
+    }
+    if (body.stop_reason !== "tool_use") {
+      console.error(`unexpected stop_reason: ${body.stop_reason}`);
+      process.exit(1);
+    }
+  ' "$body_file"
+}
+
+assert_parallel_tool_stream() {
+  node -e '
+    const fs = require("fs");
+    const raw = fs.readFileSync(process.argv[1], "utf8");
+    const calls = new Map();
+    let currentEvent = "";
+    let sawStopReason = false;
+    for (const line of raw.split(/\r?\n/)) {
+      if (line.startsWith("event:")) {
+        currentEvent = line.slice(6).trim();
+        continue;
+      }
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      let parsed;
+      try { parsed = JSON.parse(data); } catch { continue; }
+      if (currentEvent === "content_block_start" && parsed?.content_block?.type === "tool_use") {
+        calls.set(parsed.index, {
+          id: parsed.content_block.id,
+          name: parsed.content_block.name,
+          partial: ""
+        });
+      }
+      if (currentEvent === "content_block_delta" && parsed?.delta?.type === "input_json_delta") {
+        const call = calls.get(parsed.index);
+        if (call) call.partial += String(parsed.delta.partial_json || "");
+      }
+      if (currentEvent === "message_delta" && parsed?.delta?.stop_reason === "tool_use") {
+        sawStopReason = true;
+      }
+    }
+    if (calls.size !== 2 || new Set([...calls.values()].map((call) => call.id)).size !== 2) {
+      console.error(`expected two unique streamed tool calls, got ${calls.size}`);
+      process.exit(1);
+    }
+    const parsedCalls = {};
+    for (const call of calls.values()) {
+      try { parsedCalls[call.name] = JSON.parse(call.partial); }
+      catch { console.error(`invalid streamed arguments for ${call.name}: ${call.partial}`); process.exit(1); }
+    }
+    if (parsedCalls.read_file?.path !== "Cargo.toml" || parsedCalls.lookup_symbol?.symbol !== "ToolResponsePolicy") {
+      console.error(`unexpected parallel streamed inputs: ${JSON.stringify(parsedCalls)}`);
+      process.exit(1);
+    }
+    if (!sawStopReason) {
+      console.error("missing parallel tool_use stop_reason");
       process.exit(1);
     }
   ' "$body_file"
@@ -424,17 +625,51 @@ const server = http.createServer(async (req, res) => {
   fs.appendFileSync(logFile, `${raw}\n`, "utf8");
   const body = JSON.parse(raw || "{}");
   const lastMessage = [...(body.messages || [])].reverse().find((message) => message.role !== "system");
+  const lastText = typeof lastMessage?.content === "string" ? lastMessage.content : "";
+  const parallelFixture = lastText.includes("MODELGATE_PARALLEL_TOOL_FIXTURE");
 
   if (body.stream) {
     res.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-cache"
     });
-    res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_acceptance","function":{"name":"read_file","arguments":""}}]},"finish_reason":null,"index":0}]}\n\n');
-    res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"path\\":\\"Cargo.toml\\"}"}}]},"finish_reason":null,"index":0}]}\n\n');
+    if (parallelFixture) {
+      res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_parallel_read","function":{"name":"read_file","arguments":"{\\"path\\":"}},{"index":1,"id":"call_parallel_lookup","function":{"name":"lookup_symbol","arguments":"{\\"symbol\\":"}}]},"finish_reason":null,"index":0}]}\n\n');
+      res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"\\"ToolResponsePolicy\\"}"}},{"index":0,"function":{"arguments":"\\"Cargo.toml\\"}"}}]},"finish_reason":null,"index":0}]}\n\n');
+    } else {
+      res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_acceptance","function":{"name":"read_file","arguments":""}}]},"finish_reason":null,"index":0}]}\n\n');
+      res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"path\\":\\"Cargo.toml\\"}"}}]},"finish_reason":null,"index":0}]}\n\n');
+    }
     res.write('data: {"choices":[{"delta":{},"finish_reason":"tool_calls","index":0}]}\n\n');
     res.write("data: [DONE]\n\n");
     res.end();
+    return;
+  }
+
+  if (parallelFixture) {
+    writeJson(res, {
+      id: "chatcmpl_parallel_tool_acceptance",
+      choices: [{
+        finish_reason: "tool_calls",
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              id: "call_parallel_read",
+              type: "function",
+              function: { name: "read_file", arguments: "{\"path\":\"Cargo.toml\"}" }
+            },
+            {
+              id: "call_parallel_lookup",
+              type: "function",
+              function: { name: "lookup_symbol", arguments: "{\"symbol\":\"ToolResponsePolicy\"}" }
+            }
+          ]
+        }
+      }],
+      usage: { prompt_tokens: 16, completion_tokens: 8 }
+    });
     return;
   }
 
@@ -449,6 +684,47 @@ const server = http.createServer(async (req, res) => {
         }
       }],
       usage: { prompt_tokens: 8, completion_tokens: 3 }
+    });
+    return;
+  }
+
+  if (lastText.includes("MODELGATE_INVALID_ARGUMENTS_FIXTURE")) {
+    writeJson(res, {
+      id: "chatcmpl_invalid_arguments_fixture",
+      choices: [{
+        finish_reason: "tool_calls",
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [{
+            id: "call_invalid_arguments",
+            type: "function",
+            function: { name: "read_file", arguments: "[]" }
+          }]
+        }
+      }]
+    });
+    return;
+  }
+
+  if (lastText.includes("MODELGATE_SCHEMA_MISMATCH_FIXTURE")) {
+    writeJson(res, {
+      id: "chatcmpl_schema_mismatch_fixture",
+      choices: [{
+        finish_reason: "tool_calls",
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [{
+            id: "call_schema_mismatch",
+            type: "function",
+            function: {
+              name: "read_file",
+              arguments: "{\"path\":7,\"encoding\":\"unknown\",\"extra\":true}"
+            }
+          }]
+        }
+      }]
     });
     return;
   }
@@ -474,13 +750,13 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
-server.listen(0, "127.0.0.1", () => {
+server.listen(Number(process.argv[4] || 0), "127.0.0.1", () => {
   const address = server.address();
   fs.writeFileSync(readyFile, String(address.port), "utf8");
 });
 NODE
 
-  node "$mock_server_file" "$mock_ready_file" "$mock_log_file" &
+  node "$mock_server_file" "$mock_ready_file" "$mock_log_file" "$configured_mock_port" &
   mock_pid="$!"
 
   for _ in $(seq 1 50); do
@@ -520,6 +796,7 @@ login_admin() {
 create_mock_provider() {
   provider_id="local_tool_acceptance_$$"
   test_model="tool-acceptance-model"
+  managed_provider=1
   mock_host="$(mock_provider_host)"
   local payload
   payload="$(
@@ -546,7 +823,8 @@ create_mock_provider() {
           supported: true,
           toolChoice: true,
           parallelToolCalls: true,
-          streamingArguments: "delta"
+          streamingArguments: "best_effort",
+          responseValidation: "strict"
         },
         disabled: false
       }));
@@ -607,10 +885,75 @@ run_tool_use_roundtrip() {
   ok "Anthropic tool_result converted to OpenAI role=tool"
 }
 
+run_parallel_tool_use_roundtrip() {
+  local status
+
+  status="$(post_message "$(parallel_tool_request "$test_model" false)")"
+  expect_status "$status" "200" "non-streaming parallel Tool Use"
+  assert_parallel_tool_response
+  ok "two OpenAI tool_calls converted to distinct Anthropic tool_use blocks"
+
+  status="$(post_message_stream "$(parallel_tool_request "$test_model" true)")"
+  expect_status "$status" "200" "streaming parallel Tool Use"
+  if grep -Eq '^event:[[:space:]]*error' "$body_file"; then
+    printf '[fail] streaming parallel Tool Use emitted error event\n' >&2
+    sed -n '1,200p' "$body_file" >&2 || true
+    exit 1
+  fi
+  assert_parallel_tool_stream
+  ok "interleaved OpenAI argument fragments preserve parallel Tool Use identity"
+
+  if ! grep -q '"parallel_tool_calls":true' "$mock_log_file"; then
+    printf '[fail] mock upstream did not receive parallel_tool_calls=true\n' >&2
+    sed -n '1,160p' "$mock_log_file" >&2 || true
+    exit 1
+  fi
+  ok "Anthropic parallel Tool Use mapped to OpenAI parallel_tool_calls=true"
+}
+
+run_strict_response_rejections() {
+  local status
+
+  status="$(post_message "$(strict_response_guard_request "$test_model" "safe_tool" "call safe_tool")")"
+  expect_status "$status" "502" "strict undeclared upstream tool rejection"
+  if ! grep -q 'undeclared tool `read_file`' "$body_file"; then
+    printf '[fail] strict response error did not identify the undeclared tool\n' >&2
+    sed -n '1,120p' "$body_file" >&2 || true
+    exit 1
+  fi
+  ok "strict response validation blocks undeclared upstream tool names"
+
+  status="$(post_message "$(strict_response_guard_request "$test_model" "read_file" "MODELGATE_INVALID_ARGUMENTS_FIXTURE")")"
+  expect_status "$status" "502" "strict non-object upstream arguments rejection"
+  if ! grep -q 'must be a JSON object' "$body_file"; then
+    printf '[fail] strict response error did not identify non-object arguments\n' >&2
+    sed -n '1,120p' "$body_file" >&2 || true
+    exit 1
+  fi
+  ok "strict response validation blocks non-object upstream arguments"
+
+  status="$(post_message "$(strict_schema_guard_request "$test_model")")"
+  expect_status "$status" "502" "strict JSON Schema mismatch rejection"
+  if [[ "$(json_get "$body_file" "error.code" || true)" != "tool_arguments_invalid" ]]; then
+    printf '[fail] strict response error did not return tool_arguments_invalid\n' >&2
+    sed -n '1,120p' "$body_file" >&2 || true
+    exit 1
+  fi
+  ok "strict response validation blocks wrong types, enums, required fields, and extras"
+}
+
 if [[ "$mode" == "mock" ]]; then
   start_mock_upstream
-  login_admin
-  create_mock_provider
+  if [[ -n "$configured_provider_id" ]]; then
+    if [[ "$configured_mock_port" == "0" ]]; then
+      die "MODELGATE_TOOL_USE_MOCK_PORT must be fixed for a preconfigured provider"
+    fi
+    test_model="$configured_model"
+    ok "using organization-approved mock provider: $configured_provider_id"
+  else
+    login_admin
+    create_mock_provider
+  fi
 else
   if is_placeholder_key; then
     die "cannot run upstream Tool Use acceptance because $(upstream_key_name) is missing or placeholder"
@@ -623,6 +966,8 @@ run_validation_rejections
 run_tool_use_roundtrip
 
 if [[ "$mode" == "mock" ]]; then
+  run_parallel_tool_use_roundtrip
+  run_strict_response_rejections
   assert_mock_received_parallel_false
 fi
 
